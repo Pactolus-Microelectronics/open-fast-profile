@@ -46,7 +46,10 @@ def run(folder, *args):
     done = subprocess.run([TOOL, *map(str, args)], cwd=folder, capture_output=True, timeout=60)
     after = contents(folder)
     changed = {n for n in before.keys() | after.keys() if before.get(n, 0) != after.get(n, 0)}
-    return done.returncode, done.stderr.decode("ascii", "replace").strip(), changed
+    text = done.stderr.decode("ascii", "replace").strip()
+    if "Sanitizer" in text or "runtime error" in text:
+        check(f"no report of a sanitizer for {args}", False, text[:300])
+    return done.returncode, text, changed
 
 
 def test_start(folder):
@@ -80,7 +83,11 @@ def test_names_of_files(folder):
         check(f"write {name}", seen == (0, "", {f"{name}.bin"}), seen)
         seen = run(folder, "read", f"{name}.bin", folder / f"{name}.txt")
         check(f"read {name}", seen == (0, "", {f"{name}.txt"}), seen)
-    code, text, changed = run(folder, "read", "nichts-ş", "new")
+    if os.name == "nt":  # alphabet 1252 has no such letter; the message must not name kart-s then
+        done = subprocess.run(f'chcp 1252 >nul & "{TOOL}" read "nothing-ş" new', shell=True, cwd=folder,
+                              capture_output=True, creationflags=subprocess.CREATE_NEW_CONSOLE)
+        check("a message names no other file", b"nothing-?" in done.stderr, done.stderr)
+    code, text, changed = run(folder, "read", "nothing-ş", "new")
     check("an input that isn't there", code == 1 and "can't open" in text and not changed, (code, text, changed))
 
 
@@ -108,14 +115,15 @@ def test_saving(folder):
 
     def refused(name, out):
         code, text, changed = run(folder, "write", "file", "card", out)
-        check(name, code == 1 and text and not changed, (code, text, changed))
+        check(name, code == 1 and text.startswith("ofp: can't") and not changed, (code, text, changed))
 
     (folder / "a folder").mkdir()
     refused("the output is a folder", "a folder")
     refused("the output is in a folder that isn't there", "no/such/file")
     old.write_bytes(b"old and precious")
     os.chmod(old, 0o444)
-    refused("the old file is read-only", "old file")
+    if os.name == "nt" or os.geteuid() != 0:  # root may write to a read-only file
+        refused("the old file is read-only", "old file")
     os.chmod(old, 0o644)
     (folder / "old file.new").write_bytes(b"somebody else's")
     refused("the name for the new file is taken", "old file")

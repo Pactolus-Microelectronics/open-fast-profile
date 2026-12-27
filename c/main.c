@@ -83,16 +83,18 @@ static int is_same_file(const letter *a, const letter *b)
            && one.nFileIndexHigh == two.nFileIndexHigh && one.nFileIndexLow == two.nFileIndexLow;
 }
 
-/* In the alphabet of the console, so that a person can read it there; UTF-8 without a console. */
+/*
+ * In the alphabet of the console, so that a person can read it there; UTF-8 without a console. A
+ * letter that this alphabet lacks becomes "?", and never a similar letter: that would be the name of
+ * another file. UTF-8 has every letter, and Windows refuses the flag there.
+ */
 static void print_path(const letter *path)
 {
     char text[2048];
-    UINT alphabet = GetConsoleOutputCP();
-    if (WideCharToMultiByte(alphabet != 0 ? alphabet : CP_UTF8, 0, path, -1, text, sizeof text, NULL,
-                            NULL) == 0)
-        fputs("(a very long path)", stderr);
-    else
-        fputs(text, stderr);
+    UINT console = GetConsoleOutputCP(), alphabet = console != 0 ? console : CP_UTF8;
+    DWORD flags = alphabet == CP_UTF8 ? 0 : WC_NO_BEST_FIT_CHARS;
+    int size = WideCharToMultiByte(alphabet, flags, path, -1, text, sizeof text, NULL, NULL);
+    fputs(size > 0 ? text : "(a name that can't be shown here)", stderr);
 }
 
 #else
