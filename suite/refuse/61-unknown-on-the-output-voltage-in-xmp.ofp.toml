@@ -1,0 +1,14 @@
+# byte 706 is vddq_mv of profile 1 in XMP
+ofp = "0.1"
+
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1250
+
+[[unknown]]
+at = 706
+bytes = [0x40]

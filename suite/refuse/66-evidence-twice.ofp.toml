@@ -1,0 +1,16 @@
+# [evidence] may appear once
+ofp = "0.1"
+
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1250
+
+[evidence]
+kind = "card"
+
+[evidence]
+kind = "card"
