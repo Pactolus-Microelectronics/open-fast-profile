@@ -22,9 +22,9 @@ make clean fuzz CC=clang SANITIZE=1
 On Windows the program is called `mingw32-make`. It needs no Unix tools there. GCC for Windows has no
 address sanitizer; with it, `SANITIZE=trap` finds undefined behaviour only.
 
-Always run both, `check` and `fuzz`. The suite takes every exit code except 0 for a refusal, so it
-can't see a crash there. The fuzz test first tries all files and cards of the suite unchanged, and
-it stops at a crash.
+The suite takes every exit code except 0 for a refusal, so it can't see a crash there. That is why
+`check` runs `test_ofp.py` first, which asks for exactly 2. The fuzz test also begins with all files
+and cards of the suite, unchanged.
 
 The program ends with 0 when it is done, with 2 when it refuses a file or a card, and with 1 when it
 is used wrongly or can't read or write a file. A refusal names the line and the key.
