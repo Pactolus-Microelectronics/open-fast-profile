@@ -66,3 +66,19 @@ pub fn check(card: &[u8]) -> u8 {
     }
     seals(card).iter().enumerate().fold(0, |m, (i, s)| m | (u8::from(s.calculated == s.stored) << i))
 }
+
+/* ---- only for this crate ---- */
+
+/// [`BLOCKS`] again, but counted from the start of the profile area.
+pub(crate) const SEALED: [(usize, usize); 4] = [(0, 64), (64, 64), (128, 64), (192, 128)];
+/// The voltages in the profile area, so that nobody can hide one in `[[unknown]]`.
+pub(crate) fn on_voltage(i: usize) -> bool {
+    matches!(i, 64..=66 | 68 | 128..=130 | 132 | 202..=204 | 242..=244)
+}
+pub(crate) fn on_checksum(i: usize) -> bool {
+    SEALED.iter().any(|&(at, len)| i == at + len - 1 || i == at + len - 2)
+}
+/// Is this a DDR5 card of 1,024 bytes with the right base checksum (section 4)?
+pub(crate) fn base_ok(card: &[u8]) -> bool {
+    card.len() == 1024 && card.get(2) == Some(&0x12) && crc16(card.get(..510).unwrap_or(&[])) == get16(card, 510)
+}

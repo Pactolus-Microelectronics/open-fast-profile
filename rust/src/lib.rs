@@ -11,6 +11,14 @@
 //! The crate only changes a byte buffer. It never talks to a memory module.
 
 mod blocks;
-mod format;
-pub use blocks::*;
-pub use format::*;
+mod error;
+mod keys;
+mod parse;
+mod print;
+mod read;
+mod write;
+
+pub use blocks::{AREA, AREA_LEN, BLOCKS, EXPO, Seal, UNCONFIRMED_HEADER_7_9, check, crc16, get16, seal, seals, volts};
+pub use error::{Error, ErrorKind, Origin};
+pub use read::read;
+pub use write::write;
