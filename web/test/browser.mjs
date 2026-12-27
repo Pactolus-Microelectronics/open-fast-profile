@@ -36,6 +36,10 @@ const module = await load(readFileSync(new URL('../dist/ofp.wasm', import.meta.u
 const tool = (t, card = cardA) => { const w = module.write(Buffer.from(t), card); return w.ok ? Buffer.from(w.card) : null; };
 
 const site = await serve(), edge = await launch(), requests = [];
+// If a window dies, only the browser knows why: "oom" is a computer without free memory, "crashed" is worse.
+const died = [], watch = await edge.newBrowserCDPSession();
+watch.on('Target.targetCrashed', d => died.push(`${d.status}, code ${d.errorCode}`));
+await watch.send('Target.setDiscoverTargets', { discover: true });
 /** Opens windows for one case. Every request and every error of every window is written down. */
 const windows = (problems, contexts) => async (hash = '', options = {}) => {
   const context = await edge.newContext({ viewport: { width: 1440, height: 810 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'], ...options });
@@ -232,7 +236,7 @@ const cases = {
           last = performance.now();
         }
         return longest;
-      }, hash);
+      }, hash).catch(e => { throw new Error(`${hash.length} characters, ${hash.slice(0, 40)}: ${e.message}`); });
       assert.ok(pause < 1000, `the page stood still for ${Math.round(pause)} ms`);
       await look(page);
       await page.context().close();
@@ -813,7 +817,7 @@ async function worker() {
       console.log(`ok     ${name} (${((Date.now() - since) / 1000).toFixed(1)} s)`);
     } catch (e) {
       failed++;
-      console.log('FAILED', name, '\n      ', e.message);
+      console.log('FAILED', name, '\n      ', e.message, ...died.splice(0).map(d => `(the window died: ${d})`));
     }
     done++;
     await Promise.all(contexts.map(c => c.close()));
