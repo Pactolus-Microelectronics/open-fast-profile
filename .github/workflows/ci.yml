@@ -155,15 +155,14 @@ jobs:
           (cd rust && cargo build --locked --release)
           python tools/difftest.py --seed "$SEED" --files 2000 --cards 500 -- python ofp.py -- rust/target/release/ofp -- c/ofp
 
-  web: # the page in the browser. Does nothing until web/ is there
+  web: # the page in the browser, without a browser: web/test/browser.mjs needs one and runs on our computers
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - if: hashFiles('web/build.sh') != ''
-        run: |
+      - run: |
           rustup target add wasm32-unknown-unknown
           bash web/build.sh
           python3 suite/run.py -- node web/test/ofp.mjs

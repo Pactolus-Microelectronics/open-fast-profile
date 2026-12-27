@@ -75,6 +75,7 @@ OFP is not a third format for motherboards to learn. A tool turns it into the tw
 | [`ofp.py`](ofp.py) | A readable implementation. Python 3.9 or newer, no packages needed |
 | [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies. It builds for a Cortex-M4 |
 | [`c/`](c/) | A C99 library, also for firmware, and [how to build it](c/README.md) |
+| [`web/`](web/) | A page that shows the file and its bytes side by side. It isn't online yet, but [you can start it](web/README.md) |
 | [`tools/difftest.py`](tools/difftest.py) | Compares tools on random files and cards |
 | [`examples/`](examples/) | Files to start from |
 
@@ -198,7 +199,7 @@ that you know from a confidential specification.
 | Part | Licence |
 | --- | --- |
 | `SPEC.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| All code: `ofp.py`, `rust/`, `c/`, `tools/`, `suite/run.py` | Apache 2.0, see [`LICENSE`](LICENSE) |
+| All code: `ofp.py`, `rust/`, `c/`, `tools/`, `web/` with its typeface, `suite/run.py` | Apache 2.0, see [`LICENSE`](LICENSE) |
 | Test cases and examples, except the next row | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
 | Bytes of a real TEAMGROUP card in the suite: case 02 of `suite/write/` and `suite/read/`, and 40 bytes of card A | MIT, copyright Ubihazard. [`LICENSES/MIT-ubihazard.txt`](LICENSES/MIT-ubihazard.txt) says where they stand. First published by [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) |
 

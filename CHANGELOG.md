@@ -11,6 +11,7 @@ The first version. It is a draft for comments.
 - `ofp.py`: an implementation in Python, one file, without packages
 - `rust/`: the crate `open-fast-profile`, without the standard library, a heap or unsafe code
 - `c/`: a C99 library for firmware and a small program, written from `SPEC.md` and `suite/` alone
+- `web/`: a page for the browser that shows a file and its bytes side by side, and sends nothing anywhere
 - `tools/difftest.py`: compares tools on random files and cards
 - `examples/`: four files, each with its public source
 

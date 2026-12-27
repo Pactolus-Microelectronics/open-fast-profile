@@ -4,5 +4,6 @@
 *.png binary
 *.gif binary
 *.wasm binary
+*.woff binary
 # This case is about Windows line ends, so git must not change them.
 suite/write/37-windows-line-ends.ofp.toml -text
