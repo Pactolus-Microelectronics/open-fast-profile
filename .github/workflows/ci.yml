@@ -40,6 +40,7 @@ jobs:
           check-latest: true
       - run: python --version
       - run: python suite/run.py -- python ofp.py
+      - run: python tools/roundtrip.py -- python ofp.py
 
   rust:
     strategy:
@@ -83,6 +84,7 @@ jobs:
       - run: cargo build --locked --release
         working-directory: rust
       - run: python suite/run.py -- rust/target/release/ofp
+      - run: python tools/roundtrip.py -- rust/target/release/ofp
       - name: Python against Rust, on files and cards that nobody planned
         run: python tools/difftest.py --seed "$SEED" --files 2000 --cards 500 -- python ofp.py -- rust/target/release/ofp
 
@@ -134,7 +136,9 @@ jobs:
         with:
           persist-credentials: false
       - if: hashFiles('c/Makefile') != ''
-        run: make -C c check CC=${{ matrix.cc }}
+        run: |
+          make -C c check CC=${{ matrix.cc }}
+          python3 tools/roundtrip.py -- c/ofp
       - name: The same, and random files, with the address and undefined-behaviour sanitizers
         if: hashFiles('c/Makefile') != ''
         run: make -C c clean check fuzz CC=${{ matrix.cc }} SANITIZE=1 SEED="$SEED"
