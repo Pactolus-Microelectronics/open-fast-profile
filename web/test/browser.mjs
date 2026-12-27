@@ -302,17 +302,25 @@ const cases = {
   async 'everything works with the keyboard alone'(open) {
     const page = await open(), key = async (k, n = 1) => { for (let i = 0; i < n; i++) await page.keyboard.press(k); };
     const focused = () => page.evaluate(() => { const e = document.activeElement, s = getComputedStyle(e); return { id: e.id || e.dataset.at || e.dataset.o || e.className || e.tagName, ring: s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) >= 2 }; });
-    const order = [];
-    for (let i = 0; i < 24; i++) {
-      await key('Tab');
-      const f = await focused();
-      if (f.id === 'BODY') break;
-      assert.ok(f.ring, `${f.id} shows its focus`);
-      order.push(f.id);
-    }
-    assert.deepEqual(order.slice(0, 8), ['file', 'less', 'more', 'link', 'open', 'savefile', 'example', 'savecard']);
-    assert.deepEqual(order.slice(8, 10), ['640', '832'], 'one stop for each grid');
-    assert.ok(order.includes('5'), 'the legend');
+    const walk = async () => {
+      const order = [];
+      await page.evaluate(() => { document.activeElement.blur(); getSelection().removeAllRanges(); });
+      await page.focus('#file'); await key('Shift+Tab');
+      for (let i = 0; i < 24; i++) {
+        await key('Tab');
+        const f = await focused();
+        if (f.id === 'BODY') break;
+        assert.ok(f.ring, `${f.id} shows its focus`);
+        order.push(f.id);
+      }
+      assert.ok(order.includes('5'), 'the legend');
+      return order;
+    };
+    // Save card is a stop as soon as there is a card to save. Each grid is one stop.
+    assert.deepEqual((await walk()).slice(0, 9), ['file', 'less', 'more', 'link', 'open', 'savefile', 'example', '640', '832']);
+    await choose(page, file('own.bin', python(example)));
+    assert.deepEqual((await walk()).slice(0, 10), ['file', 'less', 'more', 'link', 'open', 'savefile', 'example', 'savecard', '640', '832']);
+    await page.click('#example');
     await page.focus('.cell[data-at="640"]');
     const at = async () => (await focused()).id;
     await key('ArrowRight', 3); assert.equal(await at(), '643');
@@ -343,14 +351,14 @@ const cases = {
     assert.equal(await label(719), 'Byte 719, 6E, trcd_ps, 12,654 ps = 12.654 ns, From the file');
     assert.equal(await label(705), 'Byte 705, 25, vdd_mv, 1,250 mV = 1.25 V, From the file');
     assert.equal(await page.getAttribute('#readout', 'role'), 'region');
-    await page.focus('.cell[data-at="850"]');
-    await page.waitForFunction(() => /38 ticks × 333 ps/.test(document.getElementById('told').textContent));
-    await page.fill('#file', example.replace('cl = 38', 'cl = 37'));
-    assert.match(await label(719), /, old$/);
     assert.equal(await page.getByRole('textbox', { name: 'OFP file' }).count(), 1);
     assert.equal(await page.getByRole('button', { name: 'cl higher' }).count(), 1);
     for (const b of await page.getByRole('button').all()) assert.ok((await b.getAttribute('aria-label')) || (await b.textContent()).trim());
     assert.equal(await page.locator('[role=alert]').count(), 1);
+    await page.focus('.cell[data-at="850"]');
+    await page.waitForFunction(() => /38 ticks × 333 ps/.test(document.getElementById('told').textContent));
+    await page.fill('#file', example.replace('cl = 38', 'cl = 37'));
+    assert.match(await label(719), /, old$/);
   },
 
   async 'a phone never scrolls sideways'(open) {
@@ -375,6 +383,13 @@ const cases = {
     await page.tap('.cell[data-at="848"]');
     assert.match(await page.textContent('#readout'), /Byte 848.*taa_ps/s);
     assert.ok((await page.locator('.cell[data-at="848"]').boundingBox()).width >= 24, 'large enough for a finger');
+    // A mistake, and the voltage of ordinary DDR5, change the lines above the file. The file stays under the finger.
+    const top = () => page.evaluate(() => document.getElementById('sheet').getBoundingClientRect().top);
+    await cursor(page, 'vdd_mv = 1250'); await page.evaluate(() => scrollTo(0, 260));
+    const before = await top(); await page.keyboard.press('Backspace');
+    assert.match(await page.textContent('#facts'), /^Old bytes/);
+    assert.ok(Math.abs(await top() - before) < 2, `the file moved from ${before} to ${await top()}`);
+    await page.keyboard.type('0'); assert.ok(Math.abs(await top() - before) < 2);
     await page.setViewportSize({ width: 1024, height: 768 }); // turned or made wide, the button goes back to the board
     await page.waitForSelector('#top > #savecard');
   },
@@ -631,6 +646,7 @@ const cases = {
     await page.click('#legend [data-o="4"]');
     assert.doesNotMatch(await page.textContent('#readout'), /Fixed/);
     assert.match(await page.textContent('#readout'), /revision/);
+    assert.equal(await page.locator('#big .cell').evaluate(c => getComputedStyle(c, '::before').opacity), '1', 'the panel shows how a marker looks');
   },
   async 'sentence: a hidden character behind a number gets its name'(open) {
     const page = await open();
@@ -654,8 +670,8 @@ const cases = {
     await is(/more exact/, 'tras = 78', 'tras = 78\ntaa_ps = 13000\ncl_list = [38]', 'cl = 38');
     await is(/more exact/, 'vdd_mv = 1250', 'vdd_mv = 1250\ntrc_ps = 40000\n[profile.xmp]\nvdd_mv = 1300\n[profile.expo]\nvdd_mv = 1300', 'vdd_mv = 1250');
     await is(/doesn't ask for XMP/, 'ofp = "0.1"', 'ofp = "0.1"\nformats = "expo"', 'name = ');
-    await is(/doesn't ask for XMP/, /^ofp = "0.1"([^]*)vdd_mv = 1250/, 'ofp = "0.1"\nformats = "expo"$1vdd_mv = 1250\nboost = 7', 'boost = 7');
-    await is(/skipped in EXPO/, 'vdd_mv = 1250', 'vdd_mv = 1250\n[profile.expo]\nskip = true\ntrp_ps = 9000\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100', 'trp_ps = 9000');
+    await is(/doesn't ask for XMP/, /^ofp = "0.1"([^]*)vdd_mv = 1250/m, 'ofp = "0.1"\nformats = "expo"$1vdd_mv = 1250\nboost = 7', 'boost = 7');
+    await is(/skipped in EXPO/, 'vdd_mv = 1250', 'vdd_mv = 1250\n[profile.expo]\nskip = true\ntrp_ps = 9000', 'trp_ps = 9000');
     await is(/finer timings/, 'vdd_mv = 1250', 'vdd_mv = 1250\nfine = false\ntrtp_ps = 7000', 'trtp_ps = 7000');
     await is(/\[\[unknown\]\]/, 'vdd_mv = 1250', 'vdd_mv = 1250\nboost = 7\n[[unknown]]\nat = 763\nbytes = [9]', 'boost = 7');
     assert.deepEqual(bad, []);

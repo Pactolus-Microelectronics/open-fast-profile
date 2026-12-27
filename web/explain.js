@@ -1,7 +1,7 @@
 /* Plain sentences: what a byte is, what a line does, and why a file is refused.
    Everything here returns strings. The page shows them with textContent only. */
 
-import { AREA, FIELD_AT, isFine, KEYS, REQUIRED, XMP_ONLY } from './fields.js';
+import { AREA, FIELD_AT, FIELDS, isFine, KEYS, REQUIRED, XMP_ONLY } from './fields.js';
 import { hiddenIn } from './hidden.js';
 
 const big = n => n.toLocaleString('en-US');
@@ -136,6 +136,24 @@ export function aboutLine(line, { index, card }, raw, fields) {
   return LINES[here.key] ?? '';
 }
 
+/** Why a line with a key reaches no byte, or '' if there is nothing to explain. */
+export function whyNothing(line, index) {
+  const { key, table } = index.lines[line] ?? {}, says = why => `It changes no byte in this file, because ${why}.`;
+  if (!key || table === '[evidence]' || !(key in KEYS || key in LINES)) return '';
+  if (table === '[[unknown]]') return says('another [[unknown]] covers the same bytes');
+  const to = ['[xmp]', '[profile.xmp]'].includes(table) || XMP_ONLY.includes(key) || key === 'name' ? ['xmp'] : ['[expo]', '[profile.expo]'].includes(table) ? ['expo'] : ['xmp', 'expo'];
+  const names = list => and(list.map(f => f.toUpperCase())), asked = to.filter(f => index.asks(f));
+  if (!asked.length) return says(`it doesn't ask for ${names(to)}`);
+  const n = index.profiles.findLastIndex(p => p.line <= line), written = asked.filter(f => index.written(n, f));
+  if (n < 0 || key === 'skip') return '';
+  if (!written.length) return says(`this profile is skipped in ${names(asked)}`);
+  const live = isFine(key) ? written.filter(f => index.fine(n, f)) : written;
+  if (!live.length) return says(`the finer timings aren't written in ${names(written)}`);
+  const home = HOME[key] ?? key, mine = FIELDS.filter(f => f.profile === n && f.key === home && live.includes(f.format));
+  if (mine.some(f => index.carried(f.at))) return says('[[unknown]] writes its bytes');
+  return live.every(f => index.find(n, f, key)?.line !== line || home !== key && index.find(n, f, home)) ? says('something more exact wins') : '';
+}
+
 /** The allowed values, written the way they are typed into the file. */
 function range(key) {
   const k = KEYS[key];
@@ -241,12 +259,17 @@ export function whyNot({ kind, line }, text, index) {
   }
 }
 
-/** Why a card is refused. `healthy` has one bit for each block with a right checksum. */
-export function whyNotCard({ kind }, card, healthy) {
+/** Why a card is refused. `check` gives one bit for each block with a right checksum. */
+export function whyNotCard({ kind }, card, check) {
   if (card.length !== 1024) return `A card has exactly 1,024 bytes. This file has ${big(card.length)}.`;
   if (kind === 'noprofile') return 'This card has no XMP and no EXPO profile.';
   if (kind === 'voltage') return 'This card holds a voltage that OFP doesn\'t allow.';
   if (card[2] !== 0x12) return 'This isn\'t the card of a DDR5 module: its byte 2 isn\'t 12.';
+  const healthy = check(card);
   const bad = ['XMP header', 'XMP profile 1', 'XMP profile 2', 'EXPO'].filter((_, i) => !(healthy >> i & 1));
-  return bad.length ? `This card is damaged: the checksum of ${and(bad)} doesn't fit.` : 'This card is damaged: the checksum of its public half doesn\'t fit.';
+  // A third XMP profile stands where EXPO would be, and has the form of the first one. Moved there, its checksum can be tested.
+  if (bad.join() === 'EXPO' && card[643] & 4 && check(card.slice().copyWithin(704, 832, 896)) & 2) {
+    return 'This card holds XMP profile 3. This version of OFP can\'t describe such a card yet: see section 8 of SPEC.md.';
+  }
+  return `This card is damaged: the checksum of ${bad.length ? and(bad) : 'its public part'} doesn't fit.`;
 }

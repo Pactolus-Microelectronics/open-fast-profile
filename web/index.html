@@ -19,7 +19,8 @@
   <section id="paper" aria-label="The file">
     <header>
       <h1>Open Fast Profile</h1>
-      <p>The fast settings of a DDR5 memory stick, in one small text file. Change a number, and Intel XMP and AMD EXPO change with it.</p>
+      <p>The fast settings of a DDR5 memory stick: one small text file for both Intel XMP and AMD EXPO.</p>
+      <p><b>Start:</b> open a dump of your own stick, or change a number.</p>
     </header>
     <div id="sheet">
       <div id="page">
@@ -60,12 +61,12 @@
   <svg id="net" aria-hidden="true"></svg>
 </main>
 <p id="live" class="unseen" role="alert"></p>
-<noscript><p>This page needs JavaScript. The same tool runs on your computer: see ofp.py in the repository.</p></noscript>
+<noscript><p>This page needs JavaScript. Without it, use ofp.py from the repository: a small program in Python that follows the same specification.</p></noscript>
 
 <footer>
   <section>
     <h2>What you see</h2>
-    <p>A DDR5 memory stick can hold faster settings than the basic standard. It stores them twice: 192 bytes for Intel XMP and 128 bytes for AMD EXPO. The white part shows the settings as text. The green part shows the bytes that a motherboard reads.</p>
+    <p>A DDR5 memory stick can hold faster settings than the basic standard. They stand in 192 bytes for Intel XMP, in 128 bytes for AMD EXPO, or in both. The white part shows the settings as text. The green part shows the bytes that a motherboard reads.</p>
   </section>
   <section>
     <h2>Before you use a card</h2>
@@ -74,6 +75,7 @@
   <section>
     <h2>The rules behind it</h2>
     <p>Every byte follows the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md">specification</a>, version 0.1, a draft. The page runs the same <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/rust">Rust code</a> as the command line tool. It passes every case of the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/suite">test suite</a>.</p>
+    <p>Not covered yet: XMP profile 3 and the two user profiles, what EXPO 1.2 added, registered modules (RDIMM), modules with their own clock chip (CUDIMM), and the meaning of four bytes in XMP. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md#8-what-is-not-covered-yet">The full list</a></p>
   </section>
   <p id="marks">XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc. This project isn't connected to, or approved by, Intel, AMD or JEDEC. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile">Source code</a>, Apache 2.0.</p>
 </footer>

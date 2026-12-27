@@ -10,7 +10,7 @@
 
 import { load } from './ofp.js';
 import { AREA, FIELD_AT, Index, KEYS, step } from './fields.js';
-import { aboutByte, aboutLine, ORIGIN_NAMES, whyNot, whyNotCard } from './explain.js';
+import { aboutByte, aboutLine, ORIGIN_NAMES, whyNot, whyNotCard, whyNothing } from './explain.js';
 import { hiddenIn, RUNS, spelled, StandIns } from './hidden.js';
 import { fromHash, lineCount, LINK_BYTES, TEXT_LINES, toHash } from './link.js';
 import { drawNet, drawSilk } from './traces.js';
@@ -100,11 +100,11 @@ function paintBytes(flash) {
 
 const LEGEND = [
   [1, 'Worked out from values in the file.'],
-  [2, 'Copied from the public half of the card, bytes 0 to 639. A file for other modules should state these values itself.'],
+  [2, 'Copied from the public part of the card, bytes 0 to 639. A file for other modules should state these values itself.'],
   [3, 'The file and the card say nothing here, so a rule of the specification fills them.'],
-  [4, 'Fixed bytes by which a motherboard finds each format.'],
-  [6, 'Four checksums of 16 bits. They prove that a block isn\'t damaged, not that its settings are good.'],
-  [0, 'Not used, and always 0.'],
+  [4, 'The letters by which a motherboard finds each format, and the revision of EXPO, which a file can change.'],
+  [6, 'Four checksums of 16 bits. If a block gets damaged, its checksum almost never fits. They don\'t say that the settings are good.'],
+  [0, 'These bytes are 0 here. The specification leaves most of them empty. A file can fill the others, for example with cl_list, boost or the finer timings.'],
   [5, 'Nobody has explained these bytes in public. The page doesn\'t hide them, so that somebody can.'],
 ];
 const keys = LEGEND.map(([origin]) => {
@@ -251,7 +251,7 @@ function readout(bytes) {
       more.append(go(`${f.block.format} ${mine.length > 1 ? `${mine[0]}–${mine.at(-1)}` : mine[0]}: ${mine.slice(0, 4).map(b => hex(good.card[b])).join(' ')}${mine.length > 4 ? ' …' : ''}`, () => toByte(mine[0])));
     }
     const said = aboutLine(sel.line, good, lineText(sel.line), fields);
-    if (!fields.length && now.lines[sel.line]?.key in KEYS) more.append('It changes no byte in this file, because something more exact wins.');
+    if (!fields.length) more.append(whyNothing(sel.line, now));
     words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || 'Empty line')), make('p', '', said + hiddenNote(sel.line)), more);
   }
 }
@@ -495,14 +495,15 @@ async function open(file) {
   const answer = ofp.read(bytes), own = { card: bytes, name };
   if (answer.ok) {
     show({ text: new TextDecoder().decode(answer.text), base: own });
+    const open = good ? good.origins.reduce((n, o) => n + (o === 5), 0) : 0; // those that every card has, and those in [[unknown]]
     const same = good && !wrong && good.card.every((b, i) => b === bytes[i]);
-    return say(same ? `Read ${name}. This file gives the same 320 bytes, and ${answer.unknown ? plural(answer.unknown, 'byte') + ' can\'t be explained' : 'every byte has an explanation'}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { undo, bad: !same });
+    return say(same ? `Read ${name}. This file gives the same 320 bytes${open ? `, and ${open} of them ${open === 1 ? "is" : "are"} unexplained` : ""}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { undo, bad: !same });
   }
   if (answer.kind === 'noprofile' && ofp.write(encode(start.text), bytes).ok) {
     show({ text: undo.text, base: own });
     return say(`${name} has no fast profile yet. Your file stays, and is written on this card now.`, { undo });
   }
-  say(`${name}: ${whyNotCard(answer, bytes, ofp.check(bytes))} Nothing has changed.`, { bad: true });
+  say(`${name}: ${whyNotCard(answer, bytes, ofp.check)} Nothing has changed.`, { bad: true });
 }
 
 /** The file in the address, if there is one. */

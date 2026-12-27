@@ -5,7 +5,7 @@
    1. The name and the position of all 320 bytes come from the tables in SPEC.md, section 4.
       They are read from the document here, and not from fields.js.
    2. The number that the page shows is the number on the card, and its calculation ends there.
-   3. "Copied from byte X of the card" is tried out: every byte of the card's public half
+   3. "Copied from byte X of the card" is tried out: every byte of the card's public part
       changes once, and exactly the bytes with that sentence must follow. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from '../ofp.js';
