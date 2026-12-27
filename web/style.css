@@ -56,9 +56,9 @@ button { cursor: pointer; }
 
 /* ---- the paper ---- */
 #paper { display: flex; flex-direction: column; min-width: 0; padding: 1.3rem 0 1rem; }
-header, #tools, #safe { padding-inline: 1.5rem; }
+header, #intro, #tools, #safe { padding-inline: 1.5rem; }
 h1 { font: 700 2.25rem/1 var(--type); letter-spacing: -.015em; word-spacing: -.24em; }
-header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p + p { margin-top: .3rem; color: var(--ink); }
+#intro { margin-top: .7rem; font-size: .93rem; line-height: 1.42; } #intro p { text-wrap: pretty; } #intro p + p { margin-top: .3rem; } .below { display: none; }
 #foreign { margin: .8rem 1.5rem 0; padding: .3rem .7rem .35rem; background: var(--strip); font-weight: 600; text-wrap: balance; }
 #sheet { flex: 1 1 12rem; margin-top: 1rem; overflow: auto; min-height: 12rem; contain: size; border-block: 1px solid var(--rule); }
 #page { position: relative; padding-block: .5rem; min-height: 100%; }
@@ -101,8 +101,8 @@ header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p 
 /* What the bytes say, in the two columns of the formats. */
 #facts { padding: .3rem 1.7rem 0 2.6rem; font-size: clamp(.87rem, 1.02vw, 1.05rem); line-height: 1.38; font-variant-numeric: tabular-nums; }
 #facts ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; column-gap: 3.2rem; }
-#facts li { grid-column: 1; } #facts .right { grid-column: 2; } #facts .whole { grid-column: 1 / -1; } #facts .whole span { white-space: normal; }
-#facts span { white-space: nowrap; } #facts .higher { font-weight: 700; } #facts p, #facts .higher { color: var(--bright); } /* The line above says it already, except on a phone. */
+#facts .xmp { grid-column: 1; } #facts .expo { grid-column: 2; } #facts .both { grid-column: 1 / -1; }
+#facts .volt { white-space: nowrap; } #facts .higher { font-weight: 700; } #facts p, #facts .higher { color: var(--bright); } /* The line above says it already, except on a phone. */
 #facts b { position: absolute; clip-path: inset(50%); }
 #grids { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.2rem; padding: .9rem 1.7rem 0 2.6rem; align-items: start; }
 h2 { font: 700 1.5rem/1 var(--type); letter-spacing: -.02em; word-spacing: -.15em; }
@@ -190,7 +190,7 @@ a { color: inherit; text-underline-offset: .18em; }
   #facts b { position: static; clip-path: none; background: var(--silk); color: var(--dark); padding: 0 .4rem; }
   #top { padding-top: .7rem; }
   #paper { display: block; }
-  header, #tools, #safe { padding-inline: 1rem; } #foreign { margin-inline: 1rem; }
+  header, #intro, #tools, #safe { padding-inline: 1rem; } #foreign { margin-inline: 1rem; } .beside { display: none; } .below { display: inline; }
   h1 { font-size: 2.1rem; }
   #sheet { contain: none; overflow: visible; margin-top: .8rem; }
   .ln, #file { padding-left: 2.3rem; padding-right: 5.6rem; } .ln::before { width: 1.8rem; }

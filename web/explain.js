@@ -10,7 +10,7 @@ const and = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', 
 const capital = s => s && s[0].toUpperCase() + s.slice(1);
 
 /** Names of the origins, in the order of ORIGINS in ofp.js. */
-export const ORIGIN_NAMES = ['Unused', 'From the file', 'From the card', 'A rule', 'Marker', 'Unexplained', 'Checksum'];
+export const ORIGIN_NAMES = ['Unused', 'From the file', 'From the card', 'A rule', 'Marker', 'Unknown', 'Checksum'];
 
 /** The number in a field, as the card stores it. */
 export function stored(card, f) {
@@ -50,19 +50,40 @@ function place(byte, f) {
 /** The latencies that one byte of the bit field stands for. */
 const latencies = (b, i) => [...Array(8).keys()].filter(bit => b >> bit & 1).map(bit => 20 + 2 * (8 * i + bit));
 
-/** One byte: { title, where, value, text, lines, twin }. `twin` is the same value in the other format. */
+/** A byte that the file writes itself: what its place is for, so that nobody takes it for a mystery. */
+function written(byte, f, now) {
+  const { index, card } = now, says = 'The file writes this byte with [[unknown]], and not with a key.';
+  const profile = f.profile === undefined ? '' : ` of profile ${f.profile + 1}`, k = KEYS[f.key];
+  const [value, place] = {
+    value: () => [f.key, `Its place belongs to ${f.key}${profile}: ${k.title}.`],
+    copy: () => [`Goes with ${f.key}`, `Its place goes with ${f.key}${profile}, and holds a copy of byte ${f.copy} of the card.`],
+    latencies: () => ['cl_list', `Its place belongs to cl_list${profile}: the CAS latencies that it supports.`],
+    name: () => ['Name', `Its place belongs to the name${profile}.`],
+    letters: () => [f.format === 'xmp' ? '0C 4A 30' : `EXPO, letter “${'EXPO'[byte - f.at]}”`, `Its place belongs to the letters by which a motherboard finds ${f.block.format}.`],
+    profiles: () => ['Which profiles', `Its place says which profiles ${f.format === 'xmp' ? 'XMP' : 'EXPO'} holds.`],
+    fineflags: () => ['Finer timings', 'Its place says which profiles have the finer timings.'],
+    revision: () => [`Revision ${card[byte] >> 4}.${card[byte] & 15}`, 'Its place belongs to the revision of EXPO.'],
+    pmic: () => ['pmic', 'Its place belongs to pmic, the maker of the power chip.'],
+  }[f.kind]?.() ?? ['Unknown', 'Nobody has explained it in public, so nobody can say what it does.'];
+  const used = index.used(f) && k;
+  const instead = value === 'Unknown' ? '' : !index.asks(f.format) ? ` But this file doesn't ask for ${f.block.format}${f.format === 'expo' ? `, and then ${byte < 896 ? 'a third XMP profile' : 'a user profile of XMP'} can stand here` : ''}.`
+    : f.profile < 2 && !index.written(f.profile, f.format) ? ` But that profile isn't written in ${f.block.format}.` : '';
+  return { value, ...used && f.kind === 'value' ? { number: human(f.key, stored(card, f)) } : {}, text: `${says} ${place}${instead}` };
+}
+
+/** One byte: { title, where, value, text, from, lines, twin }. `twin` is the same value in the other format. */
 export function aboutByte(byte, { index, card, origins }) {
   const f = FIELD_AT[byte - AREA], origin = origins[byte - AREA], at = byte - f.at, lines = index.linesOf(byte);
-  const out = { title: `Byte ${byte}`, where: place(byte, f), hex: hex(card[byte]), origin, lines, value: '', text: '', twin: null };
-  if (index.carried(byte)) return { ...out, value: 'Unexplained', text: 'The file carries this byte in [[unknown]]. Nobody has explained it in public, so nobody can say what it does.' };
-  const here = index.asks(f.format), written = here && (f.profile === undefined || f.profile > 1 || index.written(f.profile, f.format));
+  const out = { title: `Byte ${byte}`, where: place(byte, f), hex: hex(card[byte]), origin, from: ORIGIN_NAMES[origin], lines, value: '', text: '', twin: null };
+  if (index.carried(byte)) return { ...out, from: 'From [[unknown]]', ...written(byte, f, { index, card }) };
+  const here = index.asks(f.format), stands = here && (f.profile === undefined || f.profile > 1 || index.written(f.profile, f.format));
   const off = !here ? `This file doesn't ask for ${f.block.format}, so the byte stays 0.` : `Profile ${f.profile + 1} isn't written in ${f.block.format}, so the byte stays 0.`;
   const half = f.len === 2 ? (at ? 'High byte of ' : 'Low byte of ') : '';
-  if (!written && f.kind !== 'empty' && f.kind !== 'name') return { ...out, value: f.key ?? '', text: f.kind === 'checksum' ? 'Checksum of a block that isn\'t used. For zeros it is 0.' : off };
+  if (!stands && f.kind !== 'empty' && f.kind !== 'name') return { ...out, value: f.key ?? '', text: f.kind === 'checksum' ? 'Checksum of a block that isn\'t used. For zeros it is 0.' : off };
   switch (f.kind) {
     case 'empty': return { ...out, value: 'Unused', text: 'The specification leaves this byte empty. It is always 0.' };
     case 'letters': return { ...out, value: f.format === 'xmp' ? '0C 4A 30' : `EXPO, letter “${'EXPO'[at]}”`, text: f.format === 'xmp' ? 'These three bytes say that XMP 3.0 starts here.' : 'These four letters say that EXPO starts here.' };
-    case 'unconfirmed': return { ...out, value: 'Unexplained', text: 'Nobody has explained this byte in public. The specification writes 01 03 12 here, and says that other values exist.' };
+    case 'unconfirmed': return { ...out, value: 'Unknown', text: 'Nobody has explained this byte in public. The specification writes 01 03 12 here, and says that other values exist.' };
     case 'checksum': return { ...out, value: 'Checksum', text: `CRC-16 of bytes ${f.block.at} to ${f.at - 1}, low byte first. It is calculated last, so any change in this block changes it too.` };
     case 'profiles': return { ...out, value: 'Which profiles', text: `Says that this format holds profile ${and([0, 1].filter(n => index.written(n, f.format)).map(n => n + 1))}.${f.format === 'expo' ? ' Nobody has explained its bits 1 and 5.' : ''}` };
     case 'fineflags': {
@@ -96,32 +117,51 @@ export function aboutByte(byte, { index, card, origins }) {
   };
 }
 
-/** What a motherboard finds on the card, read from its bytes and never from the file:
-    { lines, standard }. A line is a list of [words, higher]. `standard` is what ordinary DDR5 uses, if a voltage is higher. */
-export function onCard(card) {
-  const lines = [], volt = (key, b, usual) => [`${key} ${(millivolts(b) / 1000).toFixed(2)} V`, millivolts(b) > usual];
+/** Is this byte written by [[unknown]]? The module says so. It gives three bytes that nobody can explain the same mark. */
+const direct = ({ index, origins }, byte) => origins[byte - AREA] === 5 && (FIELD_AT[byte - AREA].kind !== 'unconfirmed' || !!index.carried(byte));
+
+/** What the voltages on the card are, for the lines above the board: { lines, standard }.
+
+    A file can hide a voltage: [[unknown]] can switch a profile off that is there, or write one that OFP doesn't
+    know. So the numbers come from the bytes, and every place where a profile can stand is looked at, whatever
+    the letters, the clock and byte 643 say. A line is { side, words, volts: [[words, higher]] }, and the odd ones come first.
+    `standard` is what ordinary DDR5 uses, if a voltage is higher. `check` gives one bit for each right checksum. */
+export function onCard(now, check) {
+  const { card } = now, odd = [], lines = [];
   let high = false, pump = false;
+  /** The voltages of the profile at `at`, as words. The order of the bytes is VPP, VDD, VDDQ, -, VMC in XMP, and VDD, VDDQ, VPP in EXPO. */
+  const volts = (at, xmp) => {
+    const [vdd, vddq, vpp, vmc] = (xmp ? [1, 2, 0, 4] : [0, 1, 2]).map(i => millivolts(card[at + i]));
+    const say = (name, mv, usual) => [`${name} ${(mv / 1000).toFixed(2)} V`, mv > usual];
+    high ||= Math.max(vdd, vddq) > 1100;
+    pump ||= vpp > 1800;
+    // DDR5 has no standard for VMC, so there is nothing to compare it with.
+    return [say('VDD', vdd, 1100), say('VDDQ', vddq, 1100), ...vpp === 1800 ? [] : [say('VPP', vpp, 1800)], ...!xmp || vmc === 1100 ? [] : [say('VMC', vmc)]];
+  };
+  const holds = (words, at, xmp) => odd.push({ side: 'both', words: `${words} hold`, volts: volts(at, xmp) });
+  const any = (at, xmp) => (xmp ? [0, 1, 2, 4] : [0, 1, 2]).some(i => card[at + i]);
   const starts = (at, letters) => [...letters].every((c, i) => card[at + i] === c.charCodeAt());
-  for (const [format, name, at, letters] of [['xmp', 'XMP', 640, '\x0C\x4A\x30'], ['expo', 'EXPO', 832, 'EXPO']]) {
-    if (!starts(at, letters)) continue;
-    for (const n of [0, 1]) {
-      const raw = key => { const f = FIELD_AT.find(g => g.kind === 'value' && g.key === key && g.profile === n && g.format === format); return f && stored(card, f); };
-      const tick = raw('tck_ps'), [vdd, vddq, vpp, vmc] = ['vdd_mv', 'vddq_mv', 'vpp_mv', 'vmc_mv'].map(raw);
-      if (!tick) continue; // SPEC.md, section 5: then the profile isn't there
+  const xmp = starts(640, '\x0C\x4A\x30'), expo = starts(832, 'EXPO');
+  for (const [name, format, at, there] of [['XMP 1', 'xmp', 704, xmp], ['XMP 2', 'xmp', 768, xmp], ['EXPO 1', 'expo', 842, expo], ['EXPO 2', 'expo', 882, expo]]) {
+    const word = key => stored(card, FIELD_AT.find(f => f.at >= at && f.key === key)), tick = word('tck_ps');
+    if (there && tick) { // SPEC.md, section 5
       // A card holds the length of a tick. The speed is the multiple of 100 that gives this length, or else what it really is.
       const round = Math.floor(2e4 / tick) * 100, speed = round && Math.floor(2e6 / round) === tick ? round : Math.round(2e6 / tick);
-      const line = [[`${name} ${n + 1}: ${speed} MT/s`], [`CL ${2 * Math.round(raw('taa_ps') / tick / 2)}`], volt('VDD', vdd, 1100), volt('VDDQ', vddq, 1100)];
-      if (millivolts(vpp) !== 1800) line.push(volt('VPP', vpp, 1800));
-      if (vmc !== undefined && millivolts(vmc) !== 1100) line.push([volt('VMC', vmc)[0]]); // DDR5 has no standard for it, so nothing to compare
-      lines.push(line);
-      high ||= Math.max(millivolts(vdd), millivolts(vddq)) > 1100;
-      pump ||= millivolts(vpp) > 1800;
-    }
+      lines.push({ side: format, words: `${name}: ${speed} MT/s, CL ${2 * Math.round(word('taa_ps') / tick / 2)},`, volts: volts(at, format === 'xmp') });
+    } else if (any(at, format === 'xmp')) holds(`${name} looks absent, but its bytes`, at, format === 'xmp');
   }
-  // [[unknown]] can write a third XMP profile, with any voltage, where EXPO would be. OFP has no words for it.
-  if (!starts(832, 'EXPO') && card.subarray(832, 960).some(Boolean)) lines.push([['Bytes 832 to 959 aren\'t EXPO and aren\'t empty. They may be XMP profile 3 with its own voltage, which OFP can\'t describe.', true]]);
+  // XMP can keep a third profile where EXPO stands. Then byte 643 names it, and its first voltages may even spell EXPO.
+  if (card[643] & 4) holds('XMP 3 is switched on in byte 643, and its bytes', 832, true);
+  else if (!expo && any(832, true)) holds('XMP 3 looks absent, but its bytes', 832, true);
+  // Behind it XMP has a place for a user's profile. The same bytes are ordinary timings if a key wrote a second EXPO
+  // profile, which byte 882 proves, because [[unknown]] can't write there. But they can be both, and then a checksum fits.
+  const timings = card[882] && ![896, 897, 898, 900].some(b => direct(now, b)) && !(check(card.slice().copyWithin(704, 896, 960)) & 2);
+  if (!timings && any(896, true)) holds('As an XMP user profile, bytes 896 to 959', 896, true);
+  let n = 0;
+  for (let b = AREA; b < AREA + 320; b++) n += direct(now, b);
+  if (n) lines.push({ side: 'both', words: `[[unknown]] writes ${n} of the 320 bytes`, volts: [] });
   const standard = [high && '1.10 V', pump && 'VPP 1.80 V'].filter(Boolean).join(', ');
-  return { lines, standard: standard && `Standard DDR5: ${standard}` };
+  return { lines: [...odd, ...lines], standard: standard && `Standard DDR5: ${standard}` };
 }
 
 const LINES = Object.assign(Object.create(null), {
@@ -134,14 +174,14 @@ const LINES = Object.assign(Object.create(null), {
   pmic: 'The maker of the power chip, two bytes. Only XMP stores it.',
   pad: 'The byte that fills the rest of the names in XMP: 0 or 32, which is a space.',
   revision: 'The revision of EXPO, one digit, a dot, one digit.',
-  at: 'The place of bytes that nobody has explained, 640 to 959.',
-  bytes: 'Bytes that nobody has explained. The file carries them openly.',
+  at: 'The place of the first of these bytes, 640 to 959.',
+  bytes: 'Bytes that the file writes itself, after all its keys.',
   kind: 'Where the numbers come from: "label", "report", "card" or "measured".',
   '[[profile]]': 'Starts a profile. A file has one or two.',
   '[profile.xmp]': 'Values of this profile for XMP only.',
   '[profile.expo]': 'Values of this profile for EXPO only.',
   '[xmp]': 'Settings of the XMP header.', '[expo]': 'Settings of the EXPO header.',
-  '[[unknown]]': 'Bytes that nobody has explained in public.',
+  '[[unknown]]': 'Bytes that the file writes itself, after all its keys. It is meant for bytes that nobody has explained.',
   '[evidence]': 'Says where the numbers come from.',
 });
 
@@ -151,7 +191,7 @@ const HOME = { speed: 'tck_ps', cl: 'taa_ps', trcd: 'trcd_ps', trp: 'trp_ps', tr
 /** One line of an accepted file: what it means, and what the formats store. `fields` are the fields that it reaches. */
 export function aboutLine(line, { index, card }, raw, fields) {
   const here = index.lines[line];
-  if (!here) return raw.trim() ? 'A comment. It never changes a byte.' : 'An empty line.';
+  if (!here) return raw.trim() ? 'This comment never changes a byte.' : 'This empty line changes nothing.';
   if (here.table === '[evidence]' && here.key) return (here.key === 'kind' ? LINES.kind : 'A note about where the numbers come from.') + ' It never changes a byte.';
   if (!here.key) return LINES[here.table] ?? '';
   const k = KEYS[here.key];
@@ -161,7 +201,9 @@ export function aboutLine(line, { index, card }, raw, fields) {
     const what = HOME[here.key] === 'tck_ps' ? 'one tick' : 'it';
     return `${capital(k.title)}.${values.length === 1 ? ` ${formats.length === 2 ? 'XMP and EXPO both store' : `${formats[0]} stores`} ${what} as ${values[0]}.` : ''}`;
   }
-  return LINES[here.key] ?? '';
+  // Such bytes can also stand in a place that has a key. Then the key gets named.
+  const taken = here.table === '[[unknown]]' ? [...new Set(fields.map(f => f.key ?? { latencies: 'cl_list', name: 'name', pmic: 'pmic', revision: 'revision' }[f.kind]).filter(Boolean))] : [];
+  return (LINES[here.key] ?? '') + (taken.length ? ` Here they go to the place of ${and(taken.length > 4 ? [...taken.slice(0, 3), 'others'] : taken)}.` : '');
 }
 
 /** Why a line with a key reaches no byte, or '' if there is nothing to explain. */

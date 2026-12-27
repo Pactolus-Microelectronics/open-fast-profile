@@ -17,11 +17,11 @@
 <body>
 <main id="main">
   <section id="paper" aria-label="The file">
-    <header>
-      <h1>Open Fast Profile</h1>
-      <p>The fast settings of a DDR5 memory stick: one small text file for both Intel XMP and AMD EXPO.</p>
-      <p><b>Start:</b> open a dump of your own stick, or change a number.</p>
-    </header>
+    <header id="title"><h1>Open Fast Profile</h1></header>
+    <div id="intro">
+      <p>A memory stick keeps its settings in 1,024 bytes, its <b>card</b>. A <b>dump</b> is a copy of a card. <span class="beside">Left</span><span class="below">Above</span> is one small text file, <span class="beside">right</span><span class="below">below</span> the bytes that it becomes for Intel XMP and AMD EXPO.</p>
+      <p>This is a draft. The example <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile#check-our-claim">gives back every byte that the factory wrote</a> on one real stick, but we haven't started a computer with a card made this way. <b>Start:</b> open a dump of your own stick, or change a number.</p>
+    </div>
     <p id="foreign" hidden>Somebody else wrote this file. Look at it before you use it.</p>
     <div id="sheet">
       <div id="page">
@@ -49,7 +49,7 @@
       <p id="why" hidden>Not for the example card: open your own first.</p>
       <button type="button" id="savecard" aria-describedby="why" disabled>Save card</button>
     </div>
-    <div id="facts" role="group" aria-label="What the bytes say" hidden></div>
+    <div id="facts" role="group" aria-label="What the bytes say"></div>
     <div id="grids">
       <div id="xmp"><h2>Intel XMP 3.0</h2></div>
       <div id="expo"><h2>AMD EXPO</h2></div>
@@ -70,7 +70,7 @@
 <footer>
   <section>
     <h2>What you see</h2>
-    <p>A DDR5 memory stick can hold faster settings than the basic standard. They stand in 192 bytes for Intel XMP, in 128 bytes for AMD EXPO, or in both. The white part shows the settings as text. The green part shows the bytes that a motherboard reads.</p>
+    <p>A DDR5 memory stick can hold faster settings than the basic standard. OFP writes 192 bytes for Intel XMP, its header and two profiles, and 128 bytes for AMD EXPO, or only one of the two. The text shows the settings as people write them. The board shows the bytes that a motherboard reads.</p>
   </section>
   <section>
     <h2>Before you use a card</h2>
@@ -79,7 +79,7 @@
   <section>
     <h2>The rules behind it</h2>
     <p>Every byte follows the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md">specification</a>, version 0.1, a draft. The page runs the same <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/rust">Rust code</a> as the command line tool. It passes every case of the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/suite">test suite</a>.</p>
-    <p>Not covered yet: XMP profile 3 and the two user profiles, what EXPO 1.2 added, registered modules (RDIMM), modules with their own clock chip (CUDIMM), and the meaning of <code>boost</code>, of three bytes in the XMP header and of two bits in EXPO. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md#8-what-is-not-covered-yet">The full list</a></p>
+    <p>Not covered yet: XMP profile 3 and the two user profiles, what EXPO 1.2 added, registered modules (RDIMM), modules with their own clock chip (CUDIMM), and the meaning of <code>boost</code>, of three bytes in the XMP header and of two bits in EXPO. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md#8-what-is-not-covered-yet">Section 8 of the specification</a></p>
   </section>
   <p id="marks">XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc. This project isn't connected to, or approved by, Intel, AMD or JEDEC. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile">Source code</a>, Apache 2.0.</p>
 </footer>

@@ -14,7 +14,7 @@ const unknown = (at, bytes) => `[[unknown]]\nat = ${at}\nbytes = [${[...bytes].j
 const start = 'ofp = "0.1"\n', xmpOnly = start + 'formats = "xmp"\n', far = '\n'.repeat(120);
 const line = (name, volts = '1.10', speed = 6000, cl = 38) => `${name}: ${speed} MT/s, CL ${cl}, VDD ${volts} V, VDDQ ${volts} V`;
 const absent = (name, volts) => `${name} looks absent, but its bytes hold VDD ${volts} V, VDDQ ${volts} V`;
-export const count = n => `${n} of the 320 bytes ${n === 1 ? 'comes' : 'come'} from [[unknown]] and not from a key`;
+export const count = n => `[[unknown]] writes ${n} of the 320 bytes`;
 const user = (vdd, more = '') => `As an XMP user profile, bytes 896 to 959 hold VDD ${vdd} V, VDDQ ${vdd} V${more}`;
 
 /** An XMP profile of 64 bytes. All its voltages except VPP are 2.10 V, more than any key allows. */

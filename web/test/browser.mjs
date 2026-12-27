@@ -458,8 +458,12 @@ const cases = {
       assert.ok(box.y >= 0 && box.y + box.height <= Math.min(panel.y, size.height) && box.x >= 0 && box.x + box.width <= size.width, `${what}: on the first screen of ${size.width} by ${size.height}, but it ends at ${Math.round(box.y + box.height)} and the panel starts at ${Math.round(panel.y)}`);
       const wide = await page.locator('#facts').evaluate(f => [...f.querySelectorAll('span')].filter(e => e.getBoundingClientRect().right > f.getBoundingClientRect().right + 1).map(e => e.textContent));
       assert.deepEqual(wide, [], `${what}: no word sticks out`);
+      const torn = await page.locator('#facts .volt').evaluateAll(all => all.filter(e => e.getClientRects().length > 1).map(e => e.textContent));
+      assert.deepEqual(torn, [], `${what}: no line break between a voltage and its name`);
     };
     const phone = { viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true }, page = await open('', phone);
+    await seen(page, 'the start page');
+    assert.equal(await page.locator('#facts .volt').count(), 8);
     for (const [name, [t, lines]] of Object.entries(all)) {
       await go(page, t);
       assert.deepEqual(await page.locator('#facts li').allTextContents(), lines, name);
@@ -504,7 +508,7 @@ const cases = {
       if (/wrong/.test(what)) assert.match(await big(), /This line needs a fix/); else { await page.click('.cell[data-at="717"]'); assert.doesNotMatch(await big(), /certified/, `${what}, from a byte`); }
     }
     assert.match(await at(example.replace('cl = 38', `# ${says}\ncl = 38`), says), /A comment/);
-    assert.match(await page.textContent('#words'), /It never changes a byte/);
+    assert.match(await page.textContent('#words'), /This comment never changes a byte/);
     assert.match(await at(example.replace('TG-6000-38-38-78', 'A # B'), 'A # B'), /name = "A # B"/, 'a # inside quotes is no comment');
   },
 
@@ -512,7 +516,7 @@ const cases = {
     // OFP has no words for this profile, but [[unknown]] can write it: 2.55 V at 833 and 834.
     const page = await open(toHash('ofp = "0.1"\nformats = "xmp"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100\n[[unknown]]\nat = 643\nbytes = [5]\n[[unknown]]\nat = 832\nbytes = [0x30, 0x3F, 0x3F, 0, 0x22, 0x4D, 1]\n'), { viewport: { width: 390, height: 664 } });
     assert.match(await page.textContent('#facts'), /XMP 3 is switched on in byte 643, and its bytes hold VDD 2\.55 V, VDDQ 2\.55 V/);
-    assert.match(await page.textContent('#facts'), /8 of the 320 bytes come from \[\[unknown\]\]/);
+    assert.match(await page.textContent('#facts'), /\[\[unknown\]\] writes 8 of the 320 bytes/);
     assert.match(await page.textContent('#facts'), /Standard DDR5: 1\.10 V/);
     const [box, panel] = [await page.locator('#facts').boundingBox(), await page.locator('#readout').boundingBox()];
     assert.ok(box.y + box.height <= panel.y && box.x + box.width <= 390);
@@ -526,8 +530,11 @@ const cases = {
       const shots = [];
       for (const accents of ['', '\u0301'.repeat(60)]) {
         const page = await open(toHash(example.replace('cl = 38', line + accents)), { viewport: { width: 1366, height: 657 }, reducedMotion: 'reduce' }), panel = await page.locator('#readout').boundingBox();
-        await page.waitForTimeout(300);
-        shots.push(await page.screenshot({ clip: { x: panel.x, y: 0, width: panel.width, height: panel.y } }));
+        // Fonts and copper can come late on a busy computer, so wait until two pictures in a row are the same.
+        const shoot = () => page.screenshot({ clip: { x: panel.x, y: 0, width: panel.width, height: panel.y } });
+        let shot = await shoot();
+        for (let next, i = 0; i < 20; i++, shot = next) { await page.waitForTimeout(150); next = await shoot(); if (next.equals(shot)) break; }
+        shots.push(shot);
         for (const s of ['#words .main', '#note']) assert.equal(await page.locator(s).evaluate(e => getComputedStyle(e).overflowY), 'clip');
       }
       assert.ok(shots[0].equals(shots[1]), `the board looks the same behind ${line}`);
@@ -834,7 +841,7 @@ const cases = {
     const top = async (p, s) => (await p.locator(s).boundingBox()).y, small = { viewport: { width: 390, height: 844 } }, page = await open(toHash(example), small);
     assert.ok(await top(page, '#foreign') < await top(page, '#facts') && await top(page, '#facts') < await top(page, '#intro'));
     await page.click('#example');
-    assert.ok(await top(page, '#intro') < await top(page, '#facts'));
+    assert.ok(await top(page, '#intro') < await top(page, '#facts') && await top(page, '#facts') < await top(page, '#tools'));
   },
   async 'sentence: a stick may hold one format only'(open) {
     const footer = await (await open()).textContent('footer');

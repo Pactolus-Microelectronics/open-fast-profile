@@ -30,8 +30,10 @@ let ofp, start, base, good = null, wrong = null, now = new Index(''), sel = { li
    `link` is the part of the address that holds this very file, or nothing. */
 const FRESH = { mine: false, foreign: false, unsaved: false, link: '' };
 let about = FRESH;
-/** The reader's own files that aren't in the field now, the last one first. Only the reader takes one back. */
+/** Files that aren't in the field now, the last one first: the reader's own ones, and one from a link. Only the reader takes one back. */
 const shelf = [];
+/** How the page calls a file. A stranger's file never becomes "yours", also not after an edit. */
+const whose = what => what.foreign ? 'The file from the link' : what.mine ? 'Your file' : 'The example';
 
 /* ---- the board: 320 cells that stay, only their content changes ---- */
 
@@ -54,8 +56,9 @@ function layRows() {
   const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('tools').nextElementSibling === $('sheet');
   if (phone !== above) {
     $('sheet')[phone ? 'before' : 'after']($('tools'));
-    if (phone) { $('link').after($('savecard'), $('why')); $('foreign').after($('facts')); } else { $('top').append($('why'), $('savecard')); $('top').after($('facts')); }
+    if (phone) $('link').after($('savecard'), $('why')); else { $('top').append($('why'), $('savecard')); $('top').after($('facts')); $('intro').after($('foreign')); }
   }
+  if (phone) placeFacts();
   if (rows.wide === wide) return;
   const focused = document.activeElement;
   rows = Object.assign([], { wide });
@@ -84,6 +87,11 @@ function layRows() {
   }
   if (focused?.classList.contains('cell')) focused.focus();
 }
+/** On a phone the words at the top fill half of the screen. A stranger's file then comes with the warning and the voltages first. */
+function placeFacts() {
+  const after = about.foreign ? $('title') : $('intro');
+  if (after.nextElementSibling !== $('foreign') || $('foreign').nextElementSibling !== $('facts')) after.after($('foreign'), $('facts'));
+}
 /** Next to each other in a row, in the same field, of the same origin: one pad. */
 const joined = (a, b) => !!a && !!b && FIELD_AT[a.dataset.at - AREA] === FIELD_AT[b.dataset.at - AREA] && a.dataset.o === b.dataset.o && FIELD_AT[a.dataset.at - AREA].len > 1;
 
@@ -94,7 +102,7 @@ function paintBytes(flash) {
     if (c.textContent !== text) { c.textContent = text; changed.push(byte); }
     c.dataset.o = origin;
     const a = good && aboutByte(byte, good);
-    c.setAttribute('aria-label', a ? [...new Set([`Byte ${byte}`, text, a.value, a.number, ORIGIN_NAMES[origin], wrong && 'old'])].filter(Boolean).join(', ') : `Byte ${byte}, empty`);
+    c.setAttribute('aria-label', a ? [...new Set([`Byte ${byte}`, text, a.value, a.number, a.from, wrong && 'old'])].filter(Boolean).join(', ') : `Byte ${byte}, empty`);
   });
   for (const r of rows) r.cells.forEach((c, i) => {
     c.classList.toggle('on-left', joined(r.cells[i - 1], c));
@@ -111,7 +119,7 @@ const LEGEND = [
   [4, 'The letters by which a motherboard finds each format, and the revision of EXPO, which a file can change.'],
   [6, 'Four checksums of 16 bits. If a block gets damaged, its checksum almost never fits. They don\'t say that the settings are good.'],
   [0, 'These bytes are 0 here. The specification leaves most of them empty. A file can fill the others, for example with cl_list, boost or the finer timings.'],
-  [5, 'Nobody has explained these bytes in public. The page doesn\'t hide them, so that somebody can.'],
+  [5, 'Nobody has explained these bytes in public, or the file writes them itself with [[unknown]]. The page doesn\'t hide them, so that somebody can explain them.'],
 ];
 const keys = LEGEND.map(([origin]) => {
   const b = make('button', '', make('i', '', origin === 5 ? '?' : ''), make('span', '', ORIGIN_NAMES[origin]), make('b'));
@@ -189,11 +197,15 @@ function paintState() {
   $('foreign').hidden = !about.foreign;
   area.setAttribute('aria-describedby', about.foreign ? 'foreign hint' : 'hint');
   $('undo').hidden = !shelf.length;
-  $('undo').textContent = about.mine ? 'My other file' : 'Back to my file';
+  $('undo').textContent = shelf[0]?.about.foreign ? 'Back to the link\'s file' : about.mine && !about.foreign ? 'My other file' : 'Back to my file';
   // A long file can hide a value far below. These lines come from the bytes, so nothing can hide there.
-  const { lines, standard } = good ? onCard(good.card) : { lines: [] };
-  $('facts').hidden = !lines.length;
-  $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...lines.map(line => make('li', line.length === 1 ? 'whole' : line[0][0].startsWith('EXPO') ? 'right' : '', ...line.flatMap(([words, higher], i) => [i ? ' ' : '', make('span', higher ? 'higher' : '', words + (line[i + 1] ? ',' : ''))])))), ...standard ? [make('p', '', standard)] : []);
+  // So the box never goes away, and says it when there are no bytes.
+  if (getComputedStyle($('main')).getPropertyValue('--mode').trim() === 'phone') placeFacts();
+  if (good) {
+    const { lines, standard } = onCard(good, ofp.check);
+    const list = lines.map(({ side, words, volts }) => make('li', side, words, ...volts.flatMap(([volt, higher], i) => [' ', make('span', higher ? 'volt higher' : 'volt', volt + (volts[i + 1] ? ',' : ''))])));
+    $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...list), ...standard ? [make('p', '', standard)] : []);
+  } else $('facts').replaceChildren(make('p', '', 'No bytes yet, so there is no voltage to show.'));
   for (const b of keys) {
     const n = good ? good.origins.reduce((sum, o) => sum + (o == b.dataset.o), 0) : 0;
     b.lastElementChild.textContent = n;
@@ -255,7 +267,7 @@ function readout(bytes) {
     if (a.twin) more.append(go(a.twin.same ? `Same value in ${a.twin.format}, byte ${a.twin.at}` : `Another value in ${a.twin.format}, byte ${a.twin.at}`, () => toByte(a.twin.at)));
     words.replaceChildren(
       make('p', 'main', make('b', '', a.value), a.number ? ` ${a.number}` : ''),
-      make('p', '', `${a.text} `, make('span', 'where', `${ORIGIN_NAMES[a.origin] === a.value ? '' : `${ORIGIN_NAMES[a.origin]}. `}${a.where}.`)), more);
+      make('p', '', `${a.text} `, make('span', 'where', `${a.from === a.value ? '' : `${a.from}. `}${a.where}.`)), more);
   } else if (sel.origin !== undefined) {
     const pad = make('span', 'cell', sel.origin === 5 ? '?' : '');
     pad.dataset.o = sel.origin;
@@ -266,8 +278,7 @@ function readout(bytes) {
   } else {
     big.replaceChildren(make('span', '', `Line ${sel.line}`));
     if (wrong) {
-      const same = wrong.line === sel.line || !wrong.line;
-      words.replaceChildren(make('p', 'main', make('b', '', same ? lineText(sel.line) || 'This line' : `Line ${wrong.line} needs a fix`)), make('p', '', wrong.message, good ? make('span', 'where', ' Both formats still show the last file that was right.') : ''));
+      words.replaceChildren(make('p', 'main', make('b', '', !wrong.line ? 'This text needs a fix' : wrong.line === sel.line ? 'This line needs a fix' : `Line ${wrong.line} needs a fix`)), make('p', '', wrong.message, good ? make('span', 'where', ' Both formats still show the last file that was right.') : ''));
       return;
     }
     const fields = [...new Set(bytes.map(b => FIELD_AT[b - AREA]))], more = make('p', 'more'), count = f => fields.filter(x => x.format === f).length;
@@ -276,9 +287,9 @@ function readout(bytes) {
       const mine = bytes.filter(b => FIELD_AT[b - AREA] === f);
       more.append(go(`${f.block.format} ${mine.length > 1 ? `${mine[0]}–${mine.at(-1)}` : mine[0]}: ${mine.slice(0, 4).map(b => hex(good.card[b])).join(' ')}${mine.length > 4 ? ' …' : ''}`, () => toByte(mine[0])));
     }
-    const said = aboutLine(sel.line, good, lineText(sel.line), fields);
+    const said = aboutLine(sel.line, good, realLine(sel.line), fields);
     if (!fields.length) more.append(whyNothing(sel.line, now));
-    words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || 'Empty line')), make('p', '', said + hiddenNote(sel.line)), more);
+    words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || (realLine(sel.line).trim() ? 'A comment' : 'Empty line'))), make('p', '', said + hiddenNote(sel.line)), more);
   }
 }
 /** Reads the sentence in the panel to a screen reader, a moment later. The name and the value of
@@ -290,7 +301,13 @@ function tell() {
   if ($('told').textContent !== words) tell.timer = setTimeout(() => { $('told').textContent = words; }, 500);
 }
 const realLine = n => signs.read(area.value.split('\n')[n - 1] ?? '');
-const lineText = n => { const t = spelled(realLine(n).slice(0, 200)).trim(); return t.length > 46 ? t.slice(0, 45) + '…' : t; };
+/** A line of a right file for the panel and its buttons. A comment or a note can say anything, for example that a file
+    is certified, and it must not look like a sentence of this page. So only the key and its value stand there. */
+function lineText(n) {
+  const raw = realLine(n), { table, key } = now.lines[n] ?? {}, comment = TOKENS.exec(raw)?.[6] ?? '';
+  const t = table === '[evidence]' && key ? key : spelled(raw.slice(0, raw.length - comment.length).slice(0, 200)).trim();
+  return t.length > 46 ? t.slice(0, 45) + '…' : t;
+}
 /** A sentence with the names of the hidden characters in a line, or nothing. */
 function hiddenNote(line) {
   const all = hiddenIn(realLine(line)), names = [...new Set(all)];
@@ -432,8 +449,18 @@ function typed() {
   edited();
 }
 // Not in the middle of a letter that takes several keys, as in Chinese or Japanese.
+let composing = false;
 area.addEventListener('input', e => { if (!e.isComposing) typed(); });
-area.addEventListener('compositionend', typed);
+area.addEventListener('compositionstart', () => { composing = true; });
+area.addEventListener('compositionend', () => { if (composing) { composing = false; typed(); } });
+/** Another file comes, maybe in the middle of such a letter. What is typed so far counts, and its end must not reach the new file. */
+function settle() {
+  if (!composing) return;
+  composing = false;
+  typed();
+  area.blur();
+  area.focus({ preventScroll: true });
+}
 /* The clipboard always holds the real text. Without a hidden character in it, the browser does all of this itself. */
 area.addEventListener('paste', e => {
   const text = e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n'), shown = signs.show(text);
@@ -463,10 +490,14 @@ function setAddress() {
   if (location.hash !== about.link) history.replaceState(null, '', location.pathname + location.search + about.link);
 }
 const snapshot = () => ({ text: fileText(), base, good, about: { ...about, link: '' } });
-/** Before another file comes: the reader's own one goes on the shelf, if it isn't there yet. */
+/** Before another file comes, this one goes on the shelf, if it isn't there yet. The example can always be had
+    again. Of the files that only came with a link, the last one is enough. */
 function putAway(where = 'unshift') {
-  const mine = snapshot();
-  if (about.mine && !shelf.some(f => f.text === mine.text && f.base === mine.base)) shelf[where](mine);
+  settle();
+  const file = snapshot(), guest = f => f.about.foreign && !f.about.mine;
+  if (!about.mine && !about.foreign || shelf.some(f => f.text === file.text && f.base === file.base)) return;
+  if (guest(file) && shelf.some(guest)) shelf.splice(shelf.findIndex(guest), 1);
+  shelf[where](file);
 }
 /** Puts another file, and maybe another card, on the page. Without `good` nothing of the old file stays. */
 function show({ text, base: other = base, good: last = null, about: what = FRESH }) {
@@ -484,12 +515,13 @@ function show({ text, base: other = base, good: last = null, about: what = FRESH
   putCursor(line, false);
   select({ line });
 }
-/** The last own file comes back. If the one on the page is an own file too, it goes to the end of the shelf. */
+/** The last file comes back, and the one on the page goes to the end of the shelf. A stranger's file comes back
+    onto the reader's own card, if one is open: that is why somebody opens a card after a link. */
 $('undo').onclick = () => {
-  const file = shelf.shift();
+  const file = shelf.shift(), card = base;
   putAway('push');
-  show(file);
-  say('Your file is back.');
+  show(file.about.foreign && card !== start.base && card !== file.base ? { ...file, base: card, good: null } : file);
+  say(`${whose(about)} is back.`);
   if ($('undo').hidden) $('example').focus(); // a hidden button would lose the reader's place
 };
 addEventListener('beforeunload', e => { if ([{ about }, ...shelf].some(f => f.about.unsaved)) e.preventDefault(); });
@@ -503,9 +535,9 @@ function save(name, content, type) {
 
 $('savefile').onclick = () => { save('profile.ofp.toml', fileText(), 'application/toml'); about.unsaved = false; say('Saved profile.ofp.toml.'); };
 $('savecard').onclick = () => {
-  const name = base.name.replace(/\.[^.]*$/, '') + '-new.bin';
+  const name = base.name.replace(/\.[^.]*$/, '') + (about.foreign ? '-from-link.bin' : '-new.bin');
   save(name, good.card, 'application/octet-stream');
-  say(`Saved ${name}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.`);
+  say(`Saved ${name}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.${about.foreign ? ' The settings came with the link, from somebody else.' : ''}`);
 };
 $('link').onclick = async () => {
   const hash = toHash(fileText());
@@ -532,6 +564,7 @@ addEventListener('drop', async e => { e.preventDefault(); const file = e.dataTra
 
 /** A card or an OFP file from the reader's computer. A refusal leaves everything as it was. */
 async function open(file) {
+  if (!ofp) return;
   const full = spelled(file.name), name = full.length > 40 ? full.slice(0, 39) + '…' : full;
   if (file.size > TEXT_BYTES) return say(`${name} is too large. A card has exactly 1,024 bytes, and a file has up to 64 KB.`, { bad: true });
   let bytes, text = null;
@@ -552,12 +585,14 @@ async function open(file) {
     show({ text: new TextDecoder().decode(answer.text), base: own, about: { mine: true } });
     const open = good ? good.origins.reduce((n, o) => n + (o === 5), 0) : 0; // those that every card has, and those in [[unknown]]
     const same = good && !wrong && good.card.every((b, i) => b === bytes[i]);
-    return say(same ? `Read ${name}. This file gives the same 320 bytes${open ? `, and ${open} of them ${open === 1 ? "is" : "are"} unexplained` : ""}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { bad: !same });
+    return say(same ? `Read ${name}. This file gives the same 320 bytes${open ? `, and ${open} of them ${open === 1 ? "is" : "are"} marked as unknown` : ""}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { bad: !same });
   }
   if (answer.kind === 'noprofile' && ofp.write(encode(start.text), bytes).ok) {
     putAway();
-    show({ text: fileText(), base: own, about: { ...about, mine: true, link: '' } });
-    return say(`${name} has no fast profile yet. Your file stays, and is written on this card now.`);
+    const stays = whose(about);
+    // The card is the reader's own from now on, so the example on it is worth keeping. A stranger's file stays a stranger's.
+    show({ text: fileText(), base: own, about: { ...about, mine: about.mine || !about.foreign, link: '' } });
+    return say(`${name} has no fast profile yet. ${stays} stays, and is written on this card now.`);
   }
   say(`${name}: ${whyNotCard(answer, bytes, ofp.check)} Nothing has changed.`, { bad: true });
 }
@@ -568,20 +603,26 @@ function openLink(first) {
   if (first) show(start);
   if (!found) {
     // Back, out of a link. The reader's own file returns if there is one.
-    if (!first && about.link) { const mine = shelf.shift(); show(mine ?? start); say(mine ? 'Your file is back.' : 'This is the example again.'); }
+    if (!first && about.link) {
+      settle();
+      const i = shelf.findIndex(f => f.about.mine && !f.about.foreign), [mine] = i < 0 ? [] : shelf.splice(i, 1);
+      show(mine ?? start);
+      say(mine ? 'Your file is back.' : 'This is the example again.');
+    }
     return;
   }
   const problem = found.problem ?? (found.text ? '' : 'This link holds an empty file.');
-  if (problem) { setAddress(); return say(problem + (first ? ' You see the example instead.' : ' Your file is still here.'), { bad: true }); }
-  putAway();
+  if (problem) { setAddress(); return say(problem + (first ? ' You see the example instead.' : ` ${whose(about)} is still here.`), { bad: true }); }
+  // The browser can go back to an earlier link by itself, so only the reader's own work is put away here.
+  if (composing || about.mine) putAway();
   // It lands on the reader's own card if there is one. Only then can Save card make use of it.
   show({ text: found.text, about: { foreign: true, link } });
   say('This file came with the link.', { quiet: true });
 }
-addEventListener('hashchange', () => openLink(false));
-
 /* ---- start ---- */
 
+// Until the tool is here, nothing can be clicked or typed. An address that changes now is read below, when all is ready.
+$('main').inert = true;
 try {
   const get = async (name, as) => { const r = await fetch(name); if (!r.ok) throw new Error(`${name}: ${r.status}`); return r[as](); };
   const [wasm, card, text] = await Promise.all([get('ofp.wasm', 'arrayBuffer'), get('card.hex', 'text'), get('example.ofp.toml', 'text')]);
@@ -590,8 +631,11 @@ try {
   base = start.base;
   layRows();
   openLink(true);
+  addEventListener('hashchange', () => openLink(false));
+  $('main').inert = false;
   document.documentElement.classList.add('ready');
 } catch (e) {
   console.error(e);
   say('The page couldn\'t start. Please reload it. It needs a browser with WebAssembly, from 2023 or newer.', { bad: true });
+  $('live').textContent = $('status').textContent; // the rest of the page stays closed, also for a screen reader
 }

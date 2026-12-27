@@ -104,6 +104,7 @@ const example = read('examples/ddr5-6000-cl38.ofp.toml'), volt = mv => `${(mv / 
 for (let speed = 3200; speed <= 12800; speed += 100) for (const cl of [20, 98]) files.push([`speed ${speed}, cl ${cl}`, example.replace('speed = 6000', `speed = ${speed}`).replace('cl = 38', `cl = ${cl}`)]);
 for (let mv = 1000; mv <= 1500; mv += 50) files.push([`${mv} mV`, example.replace('vdd_mv = 1250', `vdd_mv = 1100\nvddq_mv = ${mv}\nvpp_mv = ${mv + 600}\nvmc_mv = ${mv}`)]);
 let lines = 0;
+const whole = l => [l.words, l.volts.map(([words]) => words).join(', ')].filter(Boolean).join(' ');
 for (const [name, text] of files) {
   const now = write(text, base);
   if (!now) { if (!/^speed/.test(name)) fail(name, 'is refused'); continue; } // a low speed with a high latency doesn't fit into 16 bits
@@ -120,9 +121,9 @@ for (const [name, text] of files) {
   }
   const own = new Set([...text.matchAll(/^at = (\w+).*\nbytes = \[(.*?)\]/gm)].flatMap(([, at, list]) => list.split(',').map((_, i) => Number(at) + i)));
   if (own.size) want.push(count(own.size));
-  const got = onCard(now, ofp.check), said = got.lines.map(l => l.map(([words]) => words).join(', '));
+  const got = onCard(now, ofp.check), said = got.lines.map(whole);
   if (said.join('\n') !== want.join('\n')) fail(name, `\n  the page says ${said.join(' | ')}\n  the file says ${want.join(' | ')}`);
-  const bold = got.lines.flat().filter(([, up]) => up).map(([words]) => words);
+  const bold = got.lines.flatMap(l => l.volts).filter(([, up]) => up).map(([words]) => words);
   if (bold.join() !== marked.join()) fail(name, `marked as higher: ${bold}, and it should be ${marked}`);
   const standard = [higher.includes(true) && '1.10 V', higher.includes('VPP') && 'VPP 1.80 V'].filter(Boolean).join(', ');
   if (got.standard !== (standard && `Standard DDR5: ${standard}`)) fail(name, `the standard is ${got.standard}`);
@@ -134,7 +135,7 @@ const hidden = attacks(text => write(text, base).card);
 for (const [name, [text, want]] of Object.entries(hidden)) {
   const now = write(text, base);
   if (!now) { fail(name, 'is refused'); continue; }
-  const said = onCard(now, ofp.check).lines.map(l => l.map(([words]) => words).join(', '));
+  const said = onCard(now, ofp.check).lines.map(whole);
   if (said.join('\n') !== want.join('\n')) fail(name, `\n  the page says ${said.join(' | ') || 'nothing'}\n  the bytes say ${want.join(' | ')}`);
   lines += want.length;
 }
