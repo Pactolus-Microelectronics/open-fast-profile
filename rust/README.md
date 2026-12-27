@@ -2,8 +2,11 @@
 
 The Rust implementation of [Open Fast Profile](https://github.com/Pactolus-Microelectronics/open-fast-profile):
 one small open text file for the fast settings of a DDR5 memory stick, written as Intel XMP 3.0 and
-AMD EXPO, and read back. No standard library, no heap, no unsafe code, no dependencies, so it also
-runs on a microcontroller. Rust 1.85 or newer is enough.
+AMD EXPO, and read back. No standard library, no heap, no unsafe code, no dependencies, so it can
+also be built for a microcontroller. Rust 1.85 or newer is enough.
+
+This is version 0.1, a draft. Nobody has started a computer with a card made this way. Don't write one to a
+memory stick: a wrong voltage can damage it, and a wrong card can stop the computer from starting.
 
 ```rust,no_run
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -36,4 +39,4 @@ cargo test
 ```
 
 This runs every case of the test suite, and it names each one that fails. If all tests pass, the crate
-and its program conform to OFP 0.1. The package on crates.io doesn't contain the suite.
+and its program conform to OFP 0.1. The published package will not contain the suite.

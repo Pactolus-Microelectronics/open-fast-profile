@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs every shell command of the README exactly as it stands there, so that the README stays true,
+"""Runs every block of the README that is marked `sh` exactly as it stands there, so that the README stays true,
 and gives every file in examples/ to both tools.
 
   python tools/readme.py rust/target/release/ofp

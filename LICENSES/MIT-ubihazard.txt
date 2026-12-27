@@ -1,8 +1,9 @@
 Some bytes in this repository come from a dump of a TEAMGROUP T-Create Expert DDR5-6000 kit that
 https://github.com/ubihazard/ddr5-spd-recovery published under the MIT License. They stand in:
 
-  suite/write/02-two-profiles-from-a-retail-box.hex   bytes 640 to 959 of that card
-  suite/read/02-two-profiles-from-a-retail-box.hex    the same bytes, on our card A
+  suite/write/02-two-profiles-from-a-retail-box.hex   the first block is bytes 640 to 959 of that card;
+                                                      in the second block, 260 of the 320 bytes are the same
+  suite/read/02-two-profiles-from-a-retail-box.hex    that second block, on our card B
   suite/card-a.hex                                    bytes 66 to 105 are the same as on that card;
                                                       so are they in the cards made from card A
 
