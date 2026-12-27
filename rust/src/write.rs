@@ -25,6 +25,8 @@ pub fn write(text: &str, card: &mut [u8]) -> Result<[Origin; AREA_LEN], Error> {
     Ok(o)
 }
 
+/// Writes bytes into the profile area, and next to each one where it came from.
+/// Positions are counted from byte 640.
 pub(crate) struct Pen<'a> {
     pub(crate) b: &'a mut [u8; AREA_LEN],
     pub(crate) o: &'a mut [Origin; AREA_LEN],
@@ -39,6 +41,7 @@ impl Pen<'_> {
     }
 }
 
+/// The whole of section 4 on an empty area. `card` only gives the values of the public half.
 pub(crate) fn write_file(file: &File, card: &[u8], pen: &mut Pen) -> Result<(), Error> {
     let pad = [file.pad.unwrap_or(b' ')];
     for f in [INTEL, AMD].into_iter().filter(|f| file.formats >> (f - 1) & 1 == 1) {

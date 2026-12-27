@@ -12,6 +12,7 @@ enum Value<'a> {
     Flag(bool),
     List([u32; 64], usize),
 }
+/// Decimal without leading zeros, or hexadecimal after `0x`.
 fn number(s: &str) -> Option<u32> {
     match s.strip_prefix("0x") {
         Some(h) if h.bytes().all(|c| c.is_ascii_hexdigit()) => u32::from_str_radix(h, 16).ok(),
@@ -19,6 +20,7 @@ fn number(s: &str) -> Option<u32> {
         _ => None,
     }
 }
+/// The right side of a line. `None` if OFP doesn't have this form.
 fn value(s: &str) -> Option<Value<'_>> {
     if let Some(t) = s.strip_prefix('"').and_then(|t| t.strip_suffix('"')) {
         return t.bytes().all(|c| (0x20..0x7F).contains(&c) && c != b'"' && c != b'\\').then_some(Value::Text(t));
@@ -51,6 +53,7 @@ fn code(line: &str) -> &str {
     line.trim_matches(BLANK)
 }
 
+/// The table that the next line belongs to.
 #[derive(Clone, Copy, PartialEq)]
 enum At {
     Top,
@@ -60,6 +63,7 @@ enum At {
     Unknown,
     Evidence,
 }
+/// An `[[unknown]]` that isn't finished yet, because `at` and `bytes` are two lines.
 #[derive(Default)]
 struct Loose {
     line: u16,
@@ -67,6 +71,7 @@ struct Loose {
     bytes: Option<([u32; 64], usize)>,
 }
 impl Loose {
+    /// Put the bytes into the file when the table ends (section 3.5).
     fn store(&mut self, file: &mut File) -> Result<(), Error> {
         let line = core::mem::take(&mut self.line);
         if line == 0 {
@@ -84,6 +89,8 @@ impl Loose {
     }
 }
 
+/// Read the text line by line, and refuse what section 6 lists. What depends on the
+/// card or on a format is checked later, when it is written.
 pub(crate) fn parse(text: &str) -> Result<File, Error> {
     let mut file = File::new();
     let (mut at, mut started, mut formats) = (At::Top, false, false);

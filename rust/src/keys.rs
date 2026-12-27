@@ -4,7 +4,11 @@
 use crate::blocks::{AREA_LEN, get16};
 use crate::error::Origin;
 
+/// Longest name of a profile.
 pub(crate) const NAME: usize = 16;
+
+/* ---- the keys: each one is known by its position in KEYS ---- */
+
 pub(crate) const SPEED: usize = 0;
 pub(crate) const CL: usize = 1;
 pub(crate) const TRAS: usize = 4;
@@ -29,7 +33,7 @@ pub(crate) const KEYS: [&str; 31] = [
     "tras_ps", "trc_ps", "twr_ps", "trfc1_ns", "trfc2_ns", "trfcsb_ns", "trrd_l_ps", "tccd_l_ps", "tccd_l_wr_ps", "tccd_l_wr2_ps",
     "tfaw_ps", "tccd_l_wtr_ps", "tccd_s_wtr_ps", "trtp_ps", "fine", "command_rate", "boost", "skip",
 ];
-/// Keys that must be there.
+/// Keys that must be there, in each format that is written.
 pub(crate) const REQUIRED: core::ops::RangeInclusive<usize> = SPEED..=VDD;
 pub(crate) const fn xmp_only(k: usize) -> bool {
     matches!(k, VMC | RATE | BOOST)
@@ -50,21 +54,23 @@ pub(crate) fn allowed(k: usize, v: u32) -> bool {
 pub(crate) const fn latency(c: u32) -> bool {
     c >= 20 && c <= 98 && c % 2 == 0
 }
-/// The eight finer timings in XMP's order.
+/// The eight finer timings in XMP's order, counted from the first one in KEYS.
 pub(crate) const XMP_FINE: [usize; 8] = [0, 2, 3, 5, 6, 1, 7, 4];
 
 /* ---- a file in memory, and the rules for a value that it leaves out ---- */
 
+/// Which table: `[[profile]]` for both formats, `[profile.xmp]` or `[profile.expo]`.
 pub(crate) const BOTH: usize = 0;
 pub(crate) const INTEL: usize = 1;
 pub(crate) const AMD: usize = 2;
 
-/// Values of one table: `[[profile]]`, `[profile.xmp]` or `[profile.expo]`.
+/// Values of one table. Bit k of `set` says that the file has key k.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Table {
     pub(crate) seen: bool,
     pub(crate) set: u32,
     pub(crate) v: [u16; KEYS.len()],
+    /// Bit i stands for a CAS latency of 20 + 2 i. 0 if there is no list.
     pub(crate) cl_list: u64,
 }
 impl Table {
@@ -80,13 +86,16 @@ impl Table {
 }
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Profile {
+    /// Where it begins in the file, for messages.
     pub(crate) line: u16,
     pub(crate) name: Option<([u8; NAME], usize)>,
     pub(crate) t: [Table; 3],
 }
+/// Everything that a file says.
 pub(crate) struct File {
     pub(crate) count: usize,
     pub(crate) p: [Profile; 2],
+    /// Bit 0 for XMP, bit 1 for EXPO.
     pub(crate) formats: u8,
     pub(crate) pmic: Option<[u8; 2]>,
     pub(crate) pad: Option<u8>,
@@ -134,6 +143,7 @@ impl Profile {
     pub(crate) fn skipped(&self, f: usize) -> bool {
         self.t.get(f).is_some_and(|t| t.get(SKIP) == Some(1))
     }
+    /// `cl_list` as bits, or only `cl` if there is no list (section 4.2).
     pub(crate) fn latencies(&self) -> u64 {
         match (self.t[INTEL].cl_list, self.t[BOTH].cl_list) {
             (0, 0) => self.get(INTEL, CL).map_or(0, |c| 1 << (c.saturating_sub(20) / 2).min(39)),

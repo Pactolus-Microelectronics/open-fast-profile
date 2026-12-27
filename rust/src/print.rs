@@ -4,6 +4,7 @@ use crate::blocks::{AREA, AREA_LEN};
 use crate::keys::{FINE, File, KEYS, SKIP};
 use core::fmt::{self, Write};
 
+/// Print only what the file has. Values that the rules give aren't in it.
 pub(crate) fn print(file: &File, w: &mut dyn Write) -> fmt::Result {
     writeln!(w, "ofp = \"0.1\"")?;
     if file.formats != 3 {
