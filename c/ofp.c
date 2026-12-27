@@ -6,8 +6,9 @@
  *   ofp_write:  file --parse--> struct settings_file --build--> 320 bytes --> card
  *   ofp_read:   card --describe--> struct settings_file --print--> file
  *
- * The reader also calls build(). Every byte that comes out differently from the card is a byte that
- * no key describes, so it goes into [[unknown]]. This way the reader can't forget a byte.
+ * The reader first notes a value for every key, then asks the writer: it leaves a key out if build()
+ * still gives the bytes of the card without it. What build() can't reproduce at all is a byte that no
+ * key describes, so it goes into [[unknown]]. This way the reader can't forget a byte.
  *
  * Contents: 1 the keys, 2 where the values are stored, 3 the settings, 4 bytes and checksums,
  * 5 the rules for missing keys, 6 building the bytes, 7 reading the text, 8 describing a card,
@@ -259,26 +260,21 @@ static const struct { uint16_t from, size; } blocks[4] = {
     { 640, 62 }, { 704, 62 }, { 768, 62 }, { 832, 126 }
 };
 
-/* Section 3.5: the voltages, which [[unknown]] must not touch. */
-static bool is_voltage(uint32_t position)
+/* Section 3.5: what [[unknown]] must not touch. */
+static const uint16_t voltages[] = { 704, 705, 706, 708, 768, 769, 770, 772,
+                                     842, 843, 844, 882, 883, 884 };
+static const uint16_t checksums[] = { 702, 703, 766, 767, 830, 831, 958, 959 };
+
+static bool is_one_of(uint32_t position, const uint16_t *list, size_t size)
 {
-    static const uint16_t voltages[14] = { 704, 705, 706, 708, 768, 769, 770, 772,
-                                           842, 843, 844, 882, 883, 884 };
-    for (size_t i = 0; i < 14; i++)
-        if (position == voltages[i])
+    for (size_t i = 0; i < size; i++)
+        if (position == list[i])
             return true;
     return false;
 }
 
-static bool is_checksum(uint32_t position)
-{
-    for (size_t i = 0; i < 4; i++) {
-        uint32_t at = (uint32_t)blocks[i].from + blocks[i].size;
-        if (position == at || position == at + 1)
-            return true;
-    }
-    return false;
-}
+static bool is_voltage(uint32_t position) { return is_one_of(position, voltages, 14); }
+static bool is_checksum(uint32_t position) { return is_one_of(position, checksums, 8); }
 
 /* Section 4.1. */
 static uint8_t voltage_to_byte(uint32_t mv)
@@ -614,12 +610,18 @@ static enum ofp_result read_number(struct parser *p, const struct key_rule *rule
     return OFP_DONE;
 }
 
+/* Printable ASCII, without the two characters " and \. */
+static bool is_text(uint8_t c)
+{
+    return c >= 0x20 && c <= 0x7E && c != '"' && c != '\\';
+}
+
 static enum ofp_result read_text(struct parser *p, struct value *value)
 {
     if (!take(p, "\""))
         return OFP_FILE_VALUE;
     value->text = p->at;
-    while (p->at < p->end && *p->at >= 0x20 && *p->at <= 0x7E && *p->at != '"' && *p->at != '\\')
+    while (p->at < p->end && is_text(*p->at))
         p->at++;
     value->size = (size_t)(p->at - value->text);
     return take(p, "\"") ? OFP_DONE : OFP_FILE_VALUE;
@@ -880,75 +882,90 @@ static uint32_t nearest_ticks(enum key key, uint32_t tck_ps, uint32_t ps)
     return best;
 }
 
-/* Reads one profile, the opposite of put_profile(). Speed and ticks aren't stored: they are guessed. */
+/*
+ * Reads one profile, the opposite of put_profile(), and notes a value for every key of the format.
+ * A number that the key can't hold, such as a timing of 0, becomes the nearest one that it can; at the
+ * end [[unknown]] puts the byte right. Speed and ticks aren't stored, so they are guessed.
+ */
 static enum ofp_result take_profile(const uint8_t *from, enum format format, struct settings *out)
 {
     static const uint8_t ticks[4][2] = { { CL, TAA_PS }, { TRCD, TRCD_PS }, { TRP, TRP_PS },
                                          { TRAS, TRAS_PS } };
     const struct layout *layout = &layouts[format];
     uint32_t *v = out->value;
+    bool fine = false;
 
-    clear(out, sizeof *out);
     for (size_t i = 0; i < layout->count; i++) {
         const struct field *field = &layout->fields[i];
+        const struct key_rule *rule;
         const uint8_t *at = from + field->position;
         uint32_t value = field->form == SIXTEEN_BITS ? get16(at) : at[0];
 
+        if (field->form == COPY || is_finer(field->what))
+            fine = fine || value != 0; /* section 5: true if any of its finer bytes isn't 0 */
+        if (field->form == COPY)
+            continue; /* `what` is a card byte here, not a key */
+        rule = &key_rules[field->what];
+        out->has[field->what] = true;
         if (field->form == VOLTAGE) {
             value = byte_to_voltage(at[0], field->what);
             if (value == 0)
                 return OFP_CARD_VOLTAGE;
+        } else if (field->form == CL_BITS) {
+            out->has[CL_LIST] = false; /* a list can't be empty */
+            for (size_t n = 0; n < 5; n++) {
+                out->cl_bits[n] = at[n];
+                out->has[CL_LIST] = out->has[CL_LIST] || at[n] != 0;
+            }
+        } else {
+            value = value < rule->min ? rule->min : value > rule->max ? rule->max : value;
         }
-        if (field->form != COPY)
-            v[field->what] = value;
-        for (size_t n = 0; field->form == CL_BITS && n < 5; n++)
-            out->cl_bits[n] = at[n];
-        if (value != 0 && (field->form == COPY || is_finer(field->what)))
-            v[FINE] = 1; /* section 5: true if any of its finer bytes isn't 0 */
+        v[field->what] = value;
     }
+    v[FINE] = fine;
+    out->has[FINE] = fine != (format == FORMAT_EXPO);
     v[SPEED] = nearest_speed(v[TCK_PS]);
-    for (size_t i = 0; i < 4; i++)
+    out->has[SPEED] = true;
+    for (size_t i = 0; i < 4; i++) {
         v[ticks[i][0]] = nearest_ticks(ticks[i][0], v[TCK_PS], v[ticks[i][1]]);
+        out->has[ticks[i][0]] = true;
+    }
     return OFP_DONE;
 }
 
-/* Keeps only what the rules don't give already (section 5: "should leave out"). */
-static void keep_needed(const struct settings *card_has, enum format format, const uint8_t *card,
-                        struct settings *to)
+/* Builds the area and counts the bytes that differ from the card. A refused file counts as worst. */
+static unsigned count_wrong(const struct settings_file *file, const uint8_t *card,
+                            uint8_t area[AREA_SIZE])
 {
-    struct settings now; /* what the writer will have worked out when it comes to this key */
-    bool any_cl = false, other_cl = false;
+    unsigned wrong = 0;
+    if (build(file, card, area) != OFP_DONE)
+        return AREA_SIZE + 1;
+    for (uint32_t position = AREA; position < AREA_END; position++)
+        if (area[IN_AREA(position)] != card[position] && !is_checksum(position))
+            wrong++;
+    return wrong;
+}
 
-    clear(&now, sizeof now);
+/*
+ * Section 5: a tool should leave out every value that the rules already give. So we try it: a key
+ * goes if the file describes the card as well as before. A required key stays, because the writer
+ * refuses the file without it. FINE stays, because section 5 fixes its value.
+ */
+static void leave_out(struct settings_file *file, struct settings *settings, const uint8_t *card)
+{
+    uint8_t area[AREA_SIZE];
+    unsigned wrong = count_wrong(file, card, area);
     for (enum key key = 0; key < SKIP; key++) {
-        const struct key_rule *rule = &key_rules[key];
-        uint32_t want = card_has->value[key], given;
-        bool in_format = (rule->tables & IN(format == FORMAT_XMP ? PROFILE_XMP : PROFILE_EXPO)) != 0;
-        if (!in_format || key == CL_LIST || (is_finer(key) && now.value[FINE] == 0))
+        unsigned without;
+        if (!settings->has[key] || key == FINE)
             continue;
-        given = is_required(key) ? 0 : by_rule(key, now.value, format, card);
-        /*
-         * A number that the key can't hold, such as a timing of 0, becomes the nearest one that it
-         * can, and [[unknown]] puts the byte right. Leaving the key out isn't safe: the rule could
-         * give more than 65535, and our own file would be refused.
-         */
-        if (want != given)
-            want = want < rule->min ? rule->min : want > rule->max ? rule->max : want;
-        now.value[key] = want;
-        to->has[key] = want != given;
-        to->value[key] = want;
+        settings->has[key] = false;
+        without = count_wrong(file, card, area);
+        if (without <= wrong)
+            wrong = without;
+        else
+            settings->has[key] = true;
     }
-
-    if (format == FORMAT_EXPO)
-        return;
-    set_cl_bit(now.cl_bits, now.value[CL]);
-    for (size_t i = 0; i < 5; i++) {
-        to->cl_bits[i] = card_has->cl_bits[i];
-        any_cl = any_cl || to->cl_bits[i] != 0;
-        other_cl = other_cl || to->cl_bits[i] != now.cl_bits[i];
-    }
-    /* A list can't be empty. If no bit is set, [[unknown]] clears the bit of "cl". */
-    to->has[CL_LIST] = any_cl && other_cl;
 }
 
 /*
@@ -973,33 +990,19 @@ static void share(struct profile *profile, bool in_xmp, bool in_expo)
     }
 }
 
-static bool is_name_character(uint8_t c)
+/* Reads the names as if they were filled up with `pad`. */
+static void take_names(const uint8_t *names, uint8_t pad, struct settings_file *file)
 {
-    return c >= 0x20 && c <= 0x7E && c != '"' && c != '\\';
-}
-
-/*
- * Reads the names as if they were filled up with `pad`, and returns how many bytes that explains
- * wrongly. A character that a name can't hold becomes "?", and [[unknown]] puts it right.
- */
-static unsigned take_names(const uint8_t *names, uint8_t pad, struct settings_file *file)
-{
-    unsigned wrong = 0;
-    for (unsigned n = 0; n < 3; n++, names += NAME_SIZE) {
-        size_t size = 0;
-        if (n < 2 && is_written(file, n, FORMAT_XMP)) {
-            for (size = NAME_SIZE; size > 0 && names[size - 1] == pad;)
-                size--;
-            file->profile[n].name_size = (uint8_t)size;
-        }
-        for (size_t i = 0; i < NAME_SIZE; i++) {
-            if (i < size)
-                file->profile[n].name[i] = is_name_character(names[i]) ? names[i] : '?';
-            if (i < size ? !is_name_character(names[i]) : names[i] != pad)
-                wrong++;
-        }
+    file->pad = pad;
+    for (unsigned n = 0; n < 2; n++, names += NAME_SIZE) {
+        struct profile *profile = &file->profile[n];
+        size_t size = NAME_SIZE;
+        while (size > 0 && names[size - 1] == pad)
+            size--;
+        profile->name_size = is_written(file, n, FORMAT_XMP) ? (uint8_t)size : 0;
+        for (size_t i = 0; i < size; i++) /* a character that no name can hold goes to [[unknown]] */
+            profile->name[i] = is_text(names[i]) ? names[i] : '?';
     }
-    return wrong;
 }
 
 /* Section 5: a profile is there if the letters of its format are, and its tck_ps isn't 0. */
@@ -1015,8 +1018,9 @@ static bool is_there(const uint8_t *card, unsigned n, enum format format)
 /* Everything of section 5 except the text itself. */
 static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
 {
-    uint8_t area[AREA_SIZE];
-    enum ofp_result result;
+    const uint8_t *xmp = card + XMP_HEADER;
+    uint8_t revision = card[EXPO_BLOCK + 4], area[AREA_SIZE];
+    unsigned wrong;
 
     start_file(file);
     for (enum format format = 0; format < FORMAT_COUNT; format++) {
@@ -1030,40 +1034,38 @@ static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
         return OFP_CARD_NO_PROFILE;
 
     for (unsigned n = 0; n < file->profiles; n++) {
-        struct profile *profile = &file->profile[n];
         for (enum format format = 0; format < FORMAT_COUNT; format++) {
-            struct settings settings;
+            struct settings *only = &file->profile[n].only[format];
             if (is_there(card, n, format)) {
-                result = take_profile(card + layouts[format].profile[n], format, &settings);
+                enum ofp_result result = take_profile(card + layouts[format].profile[n], format, only);
                 if (result != OFP_DONE)
                     return result;
-                keep_needed(&settings, format, card, &profile->only[format]);
             } else if (file->wants[format]) {
-                profile->only[format].has[SKIP] = true;
-                profile->only[format].value[SKIP] = 1;
+                only->has[SKIP] = true;
+                only->value[SKIP] = 1;
             }
         }
-        share(profile, is_there(card, n, FORMAT_XMP), is_there(card, n, FORMAT_EXPO));
     }
-
     if (file->wants[FORMAT_XMP]) {
-        const uint8_t *header = card + XMP_HEADER;
-        file->pmic[0] = header[5];
-        file->pmic[1] = header[6];
-        file->has_pmic = header[5] != card[198] || header[6] != card[199];
-        file->pad = take_names(header + 14, 0, file) < take_names(header + 14, 32, file) ? 0 : 32;
-        take_names(header + 14, file->pad, file);
+        file->pmic[0] = xmp[5];
+        file->pmic[1] = xmp[6];
+        file->has_pmic = xmp[5] != card[198] || xmp[6] != card[199];
+        take_names(xmp + 14, 0, file);
+        wrong = count_wrong(file, card, area);
+        take_names(xmp + 14, 32, file);
+        if (wrong < count_wrong(file, card, area))
+            take_names(xmp + 14, 0, file);
     }
-    if (file->wants[FORMAT_EXPO]) {
-        uint8_t revision = card[EXPO_BLOCK + 4];
-        if (revision >> 4 <= 9 && (revision & 15) <= 9)
-            file->revision = revision;
+    if (file->wants[FORMAT_EXPO] && revision >> 4 <= 9 && (revision & 15) <= 9)
+        file->revision = revision;
+
+    for (unsigned n = 0; n < file->profiles; n++) {
+        for (enum format format = 0; format < FORMAT_COUNT; format++)
+            leave_out(file, &file->profile[n].only[format], card);
+        share(&file->profile[n], is_there(card, n, FORMAT_XMP), is_there(card, n, FORMAT_EXPO));
     }
 
-    /* Write it as a test. What differs is what no key describes. */
-    result = build(file, card, area);
-    if (result != OFP_DONE)
-        return OFP_NOT_CONFIRMED;
+    count_wrong(file, card, area);
     for (uint32_t position = AREA; position < AREA_END; position++) {
         size_t i = IN_AREA(position);
         if (area[i] == card[position] || is_checksum(position))
