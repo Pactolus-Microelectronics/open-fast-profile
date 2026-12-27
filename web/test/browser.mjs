@@ -1,7 +1,7 @@
 /* The browser test of the playground.
 
      bash web/build.sh
-     npm ci --prefix web/test
+     npm ci --prefix web
      node web/test/browser.mjs            all of it
      node web/test/browser.mjs link       only the cases with "link" in their name
 

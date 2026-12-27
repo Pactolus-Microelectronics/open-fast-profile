@@ -15,7 +15,7 @@ python -m http.server 8000 --directory web/dist    # then open http://localhost:
 python suite/run.py -- node web/test/ofp.mjs       # the WebAssembly passes the whole suite
 node web/test/map.mjs                              # the page knows which line makes which byte
 node web/test/words.mjs                            # what the page says about a byte agrees with SPEC.md
-npm ci --prefix web/test                           # once, for the next line
+npm ci --prefix web                                # once, for the next line
 node web/test/browser.mjs                          # the page itself, in Edge or Chrome
 ```
 
