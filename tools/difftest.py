@@ -25,9 +25,12 @@ sys.path.insert(0, str(ROOT / "suite"))
 from run import load, program  # noqa: E402
 
 BLOCKS = ((640, 702), (704, 766), (768, 830), (832, 958))
-NOISE = ["", "0", "9", '"', "#", "[", "]", "=", " ", "_", "-", "\t", ".", "x", "A", ","]
+NOISE = ["", "0", "9", '"', "#", "[", "]", "=", " ", "_", "-", "\t", ".", "x", "X", "A", ","]
 LINES = """fine = true;cl_list = [20, 98];tck_ps = 65535;trc_ps = 1;at = 0x3B0;bytes = [0, 0];[[unknown]];boost = 255;pad = 0x20;
 vpp_mv = 2100;speed = 0x1900;=;[];a = [1,];cl = 32 32;"cl" = 1;name = "";x;skip = true;[profile.xmp];[profile.expo];[[profile]]""".replace("\n", "").split(";")
+TICKS, VOLTS = range(1, 1000), range(1000, 1501, 50)
+NUMBERS = {"speed": range(3200, 12801), "cl": range(20, 99, 2), "trcd": TICKS, "trp": TICKS, "tras": TICKS, "vdd_mv": VOLTS, "vddq_mv": VOLTS,
+           "vpp_mv": range(1500, 2101, 50), "vmc_mv": VOLTS, "command_rate": range(4), "boost": range(256)}
 
 
 def crc16(data):
@@ -39,26 +42,49 @@ def crc16(data):
     return crc
 
 
+def other_number(rnd, line, edge=0.04):
+    """The same key with another number: usually an allowed one, sometimes one at a limit or just outside."""
+    key = line.partition("=")[0].strip()
+    allowed = NUMBERS.get(key) or (range(1, 65536) if key.endswith(("_ps", "_ns")) else None)
+    if not allowed:
+        return line
+    usual = allowed[:100] if allowed is TICKS else allowed  # more ticks give timings that don't fit into 16 bits
+    number = rnd.choice(usual if rnd.random() > edge else [allowed[0] - allowed.step, allowed[0], allowed[-1], allowed[-1] + allowed.step])
+    return f"{key} = {rnd.choice(['%d', '0x%x', '0x%04X']) % number}"
+
+
 def random_file(rnd, seeds, lines):
-    text = rnd.choice(seeds).split("\n")
-    for _ in range(rnd.choice([0, 1, 1, 2, 3, 5])):
-        kind, at = rnd.randrange(4), rnd.randrange(len(text) + 1)
+    """One of the seeds with other numbers and a few mistakes. The numbers test the arithmetic, the mistakes the parser."""
+    change = rnd.choice([0, 0.2, 0.7])
+    text = [other_number(rnd, line) if rnd.random() < change else line for line in rnd.choice(seeds).split("\n")]
+    if rnd.random() < 0.05:
+        text += ["[[unknown]]", f"at = {rnd.randrange(638, 962)}", f"bytes = {[rnd.randrange(256) for _ in range(rnd.choice([1, 2, 63, 64, 65]))]}"]
+    for _ in range(rnd.choice([0, 0, 1, 1, 2, 4])):
+        kind, at = rnd.randrange(6), rnd.randrange(len(text) + 1)
         if kind == 0 and at < len(text):
             del text[at]
+        elif kind == 4:
+            text.insert(at, other_number(rnd, rnd.choice(list(NUMBERS)), 0.5))
+        elif kind == 5:
+            text.insert(at, rnd.choice(text or lines))
         elif kind < 3:
             text.insert(at, rnd.choice(lines))
         elif at < len(text) and text[at]:
             c = rnd.randrange(len(text[at]))
             text[at] = text[at][:c] + rnd.choice(NOISE) + text[at][c + rnd.randrange(2):]
-    return "\n".join(text)
+    return rnd.choice(["\n"] * 9 + ["\r\n"]).join(text)
 
 
 def random_base(rnd, bases):
-    """A healthy card whose public half has other numbers, because many values come from there."""
+    """A card whose public half has other numbers, because many values come from there. Behind it there
+    may be a serial number and old profiles. One card in 30 is damaged, and must be refused."""
     card = bytearray(rnd.choice(bases))
+    card[512:] = rnd.choice([bytes(512), rnd.randbytes(512)])
     for _ in range(rnd.choice([0, 0, 1, 3])):
         card[rnd.choice([*range(40, 48), *range(70, 94), 198, 199])] = rnd.randrange(256)
     card[510:512] = crc16(card[:510]).to_bytes(2, "little")
+    if rnd.random() < 1 / 30:
+        card[rnd.randrange(512)] ^= 1 << rnd.randrange(8)
     return bytes(card)
 
 
@@ -88,7 +114,10 @@ def compare(tools, kind, text, card):
 
         def ask(tool, *args):
             out.unlink(missing_ok=True)
-            done = subprocess.run([*tool, *map(str, args)], capture_output=True, timeout=60)
+            try:
+                done = subprocess.run([*tool, *map(str, args)], capture_output=True, timeout=60)
+            except subprocess.TimeoutExpired:
+                return "didn't end after 60 seconds"
             if done.returncode not in (0, 2):
                 return f"crashed with code {done.returncode}: {done.stderr[-200:]!r}"
             if out.exists() != (done.returncode == 0):
@@ -115,6 +144,7 @@ def compare(tools, kind, text, card):
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows writes a log in an old code page, which lacks many letters
     split = [i for i, a in enumerate(sys.argv) if a == "--"] + [len(sys.argv)]
     tools = [sys.argv[a + 1:b] for a, b in zip(split, split[1:])]
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)

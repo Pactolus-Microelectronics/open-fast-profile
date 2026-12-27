@@ -21,6 +21,7 @@ from run import load  # noqa: E402
 
 
 def main():
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")  # Windows writes a log in an old code page, which lacks many letters
     if len(sys.argv) != 2:
         sys.exit(__doc__)
     tool = os.path.abspath(sys.argv[1])
