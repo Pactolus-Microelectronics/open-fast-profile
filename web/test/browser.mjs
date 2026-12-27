@@ -357,6 +357,18 @@ const cases = {
     assert.ok((await page.locator('.cell[data-at="848"]').boundingBox()).width >= 24, 'large enough for a finger');
   },
 
+  async 'a short screen and forced colours stay readable'(open) {
+    for (const viewport of [{ width: 844, height: 390 }, { width: 683, height: 384 }]) {
+      const page = await open('', { viewport });
+      assert.ok((await page.locator('#readout').boundingBox()).height < viewport.height / 2, 'the panel leaves half of the screen free');
+    }
+    const page = await open('', { forcedColors: 'active' });
+    const paint = at => page.locator(`.cell[data-at="${at}"]`).evaluate(c => { const s = getComputedStyle(c, '::before'); return [s.backgroundColor, s.borderTopStyle, s.borderTopLeftRadius].join(' '); });
+    // One byte of each origin: unused, file, card, rule, marker, unexplained, checksum.
+    const looks = await Promise.all([644, 717, 645, 704, 640, 647, 766].map(paint));
+    assert.equal(new Set(looks).size, 7, `each origin has its own look: ${looks.join(' | ')}`);
+  },
+
   async 'no motion for people who don\'t want it'(open) {
     const page = await open('', { reducedMotion: 'reduce' });
     await page.click('#more');

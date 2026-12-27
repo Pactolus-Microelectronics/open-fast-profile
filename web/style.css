@@ -182,8 +182,17 @@ a { color: inherit; text-underline-offset: .18em; }
   [data-kind=line] #big { display: none; } #big { font-size: 1.1rem; } #big .cell { width: 2.2rem; height: 1.7rem; font-size: 1.05rem; } .main { font-size: 1.1rem; } .go { font-size: .85rem; padding: 0 .4rem; }
   footer { padding: 1.6rem 1rem; }
 }
+/* A phone on its side, or a page at 200 percent: the panel leaves more than half of the screen free. */
+@media (max-height: 560px) { #readout { max-height: 42svh; overflow-y: auto; } }
+/* The reader's own colours. The browser drops ours, so the shapes are drawn with system colours. */
 @media (forced-colors: active) {
   #file { color: CanvasText; } #mirror .text { visibility: hidden; }
-  .cell { border: 1px solid; } .cell.lit { outline: 2px solid Highlight; }
+  .ln.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  [data-o="1"], [data-o="5"] { forced-color-adjust: none; }
+  [data-o="1"].cell { color: Canvas; } [data-o="1"].cell::before, .cell.lit[data-o="1"]::before, [data-o="1"] i { background: CanvasText; }
+  [data-o="5"].cell, [data-o="5"] i { color: HighlightText; } [data-o="5"].cell::before, [data-o="5"] i { background: Highlight; }
+  [data-o="4"].cell::before, [data-o="4"] i { border: 4px double; }
+  [data-o="6"].cell::before, [data-o="6"] i { border: 1.5px solid; }
+  #legend button { color: ButtonText; } .cell.lit { outline: 2px solid Highlight; }
 }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
