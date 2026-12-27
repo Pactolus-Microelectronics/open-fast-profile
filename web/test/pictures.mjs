@@ -3,6 +3,7 @@
      node web/test/pictures.mjs FOLDER */
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { toHash } from '../link.js';
 import { browser, serve } from './serve.mjs';
 
 const folder = process.argv[2];
@@ -12,11 +13,13 @@ const site = await serve(), edge = await browser();
 const point = at => page => page.click(`.cell[data-at="${at}"]`);
 const line = key => page => page.evaluate(k => { const a = document.getElementById('file'), at = a.value.indexOf(k) + k.length; a.focus(); a.setSelectionRange(at, at); }, key);
 const mistake = async page => { await line('cl = 38')(page); await page.keyboard.press('Backspace'); await page.keyboard.type('7'); };
+/** A file from a stranger: hidden characters, and high voltages behind 300 empty lines. */
+const stranger = page => page.evaluate(h => { location.hash = h; }, toHash(`ofp = "0.1"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100 # \u202Esafe\u2028\n${'\n'.repeat(300)}[profile.xmp]\nvdd_mv = 1500\n[profile.expo]\nvdd_mv = 1500\n`));
 const SIZES = { phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, tablet: { viewport: { width: 1024, height: 768 } }, laptop: { viewport: { width: 1536, height: 810 } }, small: { viewport: { width: 1366, height: 657 } }, projector: { viewport: { width: 1920, height: 1080 } } };
 const STATES = {
-  phone: { '': null, board: async p => { await p.locator('#expo').scrollIntoViewIfNeeded(); await point(848)(p); }, wrong: mistake },
+  phone: { '': null, board: async p => { await p.locator('#expo').scrollIntoViewIfNeeded(); await point(848)(p); }, wrong: mistake, stranger },
   tablet: { '': null }, small: { '': null },
-  laptop: { '': null, unexplained: point(647), wrong: mistake, speed: line('speed = 6000') },
+  laptop: { '': null, unexplained: point(647), wrong: mistake, speed: line('speed = 6000'), stranger },
   projector: { '': null, voltage: line('vdd_mv = 1250') },
 };
 await Promise.all(['light', 'dark'].map(async colorScheme => {

@@ -20,6 +20,7 @@ node web/test/browser.mjs                          # the page itself, in Edge or
 ```
 
 The browser test needs Edge or Chrome on the computer. It uses `ofp.py` to know which bytes are right.
+On a busy computer, `JOBS=2` in front of it opens fewer windows at a time.
 `node web/test/pictures.mjs FOLDER` takes pictures of every size, light and dark.
 
 ## Files
@@ -30,6 +31,7 @@ The browser test needs Edge or Chrome on the computer. It uses `ofp.py` to know 
 | `ofp.js` | Calls them, and turns their error numbers into kinds and lines. |
 | `fields.js` | The fields of both formats, and which line of a file reaches which byte. |
 | `explain.js` | The sentences about lines, bytes and mistakes. |
+| `hidden.js` | Hidden characters: a visible stand-in for each one in the text field, and back to the real text. |
 | `link.js` | The file as a link, and back. |
 | `traces.js` | Draws the copper from a line to its bytes. |
 | `app.js` | Everything that reacts to the reader. |
@@ -41,3 +43,6 @@ The browser test needs Edge or Chrome on the computer. It uses `ofp.py` to know 
 A link can come from anybody, so the page treats it as text and nothing else: it never makes HTML from it,
 and the Content-Security-Policy in `index.html` forbids that too. A link holds at most 16,384 bytes and
 2,000 lines. A longer or damaged link gives a sentence, and the page keeps its file.
+
+A file can look different from what it says. So every hidden character has a box, and the lines above the
+board, such as `XMP 1: 6000 MT/s, CL 38, VDD 1.25 V`, are read from the bytes and not from the text.

@@ -132,7 +132,10 @@ function paintLine(el, raw) {
   const [, blank = '', table, key, eq, value, comment] = TOKENS.exec(raw) ?? [null, raw];
   const text = make('span', 'text', blank);
   for (const [cls, part] of [['table', table], ['key', key], ['eq', eq], ['value', value], ['comment', comment]]) {
-    if (part) text.append(make('span', cls, ...part.split(RUNS).map((bit, i) => i % 2 ? make('span', 'odd', bit) : bit)));
+    if (!part) continue;
+    // Every hidden character gets its box. With thousands in one line, one box around all of it says enough.
+    const bits = part.split(RUNS);
+    text.append(bits.length > 4000 ? make('span', cls + ' odd', part) : make('span', cls, ...bits.map((bit, i) => i % 2 ? make('span', 'odd', bit) : bit)));
   }
   // Whatever the pattern missed is still shown: the painted text must equal the text.
   if (text.textContent !== raw) text.replaceChildren(raw);

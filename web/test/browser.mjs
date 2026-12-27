@@ -484,6 +484,14 @@ const cases = {
     assert.match(await status(page), /Opened bell\.toml/);
     assert.equal((await download(page, '#savefile')).body.toString(), bell);
   },
+  async 'exact bytes: the largest file, with a hidden character behind every letter'(open) {
+    const page = await open(), t = example + '# ' + 'a\x07'.repeat((65_536 - example.length - 2) / 2 | 0);
+    await choose(page, file('largest.toml', t));
+    assert.match(await status(page), /Opened largest\.toml/);
+    await right(page, tool(t));
+    assert.ok(await page.locator('.odd').count() >= 1);
+    assert.equal((await download(page, '#savefile')).body.toString(), t);
+  },
   async 'exact bytes: an empty file replaces nothing'(open) {
     const page = await open();
     await choose(page, file('empty.toml', ''));

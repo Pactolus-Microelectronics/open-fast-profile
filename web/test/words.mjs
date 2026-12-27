@@ -6,10 +6,12 @@
       They are read from the document here, and not from fields.js.
    2. The number that the page shows is the number on the card, and its calculation ends there.
    3. "Copied from byte X of the card" is tried out: every byte of the card's public part
-      changes once, and exactly the bytes with that sentence must follow. */
+      changes once, and exactly the bytes with that sentence must follow.
+   4. The line above the board, "XMP 1: 6000 MT/s, CL 38, VDD 1.25 V", is read from the bytes.
+      Here it is built once more from the file, and both must be the same. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from '../ofp.js';
-import { aboutByte } from '../explain.js';
+import { aboutByte, onCard } from '../explain.js';
 import { FIELD_AT, Index } from '../fields.js';
 
 const root = new URL('../../', import.meta.url), read = name => readFileSync(new URL(name, root), 'utf8');
@@ -92,5 +94,34 @@ for (const [name, text] of files) {
     copies += said.length;
   }
 }
-console.log(`320 names and places, ${numbers} numbers, ${copies} copied bytes, ${bad} wrong sentences`);
+
+/* ---- 4. ---- */
+const example = read('examples/ddr5-6000-cl38.ofp.toml'), volt = mv => `${(mv / 1000).toFixed(2)} V`;
+// The suite has few speeds, so all of them come on top, each with the lowest and the highest latency.
+for (let speed = 3200; speed <= 12800; speed += 100) for (const cl of [20, 98]) files.push([`speed ${speed}, cl ${cl}`, example.replace('speed = 6000', `speed = ${speed}`).replace('cl = 38', `cl = ${cl}`)]);
+for (let mv = 1000; mv <= 1500; mv += 50) files.push([`${mv} mV`, example.replace('vdd_mv = 1250', `vdd_mv = 1100\nvddq_mv = ${mv}\nvpp_mv = ${mv + 600}\nvmc_mv = ${mv}`)]);
+let lines = 0;
+for (const [name, text] of files) {
+  const now = write(text, base);
+  if (!now) { if (!/^speed/.test(name)) fail(name, 'is refused'); continue; } // a low speed with a high latency doesn't fit into 16 bits
+  const want = [], higher = [], marked = [];
+  for (const format of ['xmp', 'expo']) for (const n of [0, 1]) {
+    if (!now.index.written(n, format)) continue;
+    const say = key => { const s = now.index.find(n, format, key); return s && Number(s.value); }, tick = say('tck_ps') ?? Math.floor(2e6 / say('speed')), vdd = say('vdd_mv'), vddq = say('vddq_mv') ?? vdd, vpp = say('vpp_mv') ?? 1800, vmc = say('vmc_mv') ?? 1100;
+    // With an exact tck_ps or taa_ps, `speed` and `cl` are no longer what the card says.
+    const speed = say('tck_ps') ? Array.from({ length: 97 }, (_, i) => 3200 + 100 * i).find(s => Math.floor(2e6 / s) === tick) ?? Math.round(2e6 / tick) : say('speed');
+    const cl = say('taa_ps') || say('tck_ps') ? 2 * Math.round((say('taa_ps') ?? say('cl') * tick) / tick / 2) : say('cl');
+    want.push(`${format.toUpperCase()} ${n + 1}: ${speed} MT/s, CL ${cl}, VDD ${volt(vdd)}, VDDQ ${volt(vddq)}${vpp === 1800 ? '' : `, VPP ${volt(vpp)}`}${format === 'expo' || vmc === 1100 ? '' : `, VMC ${volt(vmc)}`}`);
+    higher.push(vdd > 1100 || vddq > 1100, vpp > 1800 && 'VPP');
+    marked.push(...[['VDD', vdd, 1100], ['VDDQ', vddq, 1100], ['VPP', vpp, 1800]].filter(([, mv, usual]) => mv > usual).map(([k, mv]) => `${k} ${volt(mv)}`));
+  }
+  const got = onCard(now.card), said = got.lines.map(l => l.map(([words]) => words).join(', '));
+  if (said.join('\n') !== want.join('\n')) fail(name, `\n  the page says ${said.join(' | ')}\n  the file says ${want.join(' | ')}`);
+  const bold = got.lines.flat().filter(([, up]) => up).map(([words]) => words);
+  if (bold.join() !== marked.join()) fail(name, `marked as higher: ${bold}, and it should be ${marked}`);
+  const standard = [higher.includes(true) && '1.10 V', higher.includes('VPP') && 'VPP 1.80 V'].filter(Boolean).join(', ');
+  if (got.standard !== (standard && `Standard DDR5: ${standard}`)) fail(name, `the standard is ${got.standard}`);
+  lines += want.length;
+}
+console.log(`320 names and places, ${numbers} numbers, ${copies} copied bytes, ${lines} lines about a profile, ${bad} wrong sentences`);
 process.exit(bad ? 1 : 0);
