@@ -1,0 +1,468 @@
+/* The page. It draws what the WebAssembly module answers, and decides nothing about a file.
+
+   Three things are shown at any time:
+     base   the card that the file is written on
+     good   the last file that was right, with its bytes
+     sel    what the reader points at: a line, a byte or an origin
+   Text from files and links only ever goes into textContent and value. */
+
+import { load } from './ofp.js';
+import { AREA, FIELD_AT, Index, KEYS, step } from './fields.js';
+import { aboutByte, aboutLine, ORIGIN_NAMES, whyNot, whyNotCard } from './explain.js';
+import { fromHash, LINK_BYTES, toHash } from './link.js';
+import { drawNet, drawSilk } from './traces.js';
+
+const TEXT_BYTES = 65_536, TEXT_LINES = 2_000;
+const $ = id => document.getElementById(id);
+const area = $('file'), mirror = $('mirror');
+const still = matchMedia('(prefers-reduced-motion: reduce)');
+const make = (tag, cls, ...inside) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...inside); return e; };
+const hex = b => b.toString(16).toUpperCase().padStart(2, '0');
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const encode = text => new TextEncoder().encode(text);
+
+let ofp, start, base, good = null, wrong = null, now = new Index(''), sel = { line: 1 };
+
+/* ---- the board: 320 cells that stay, only their content changes ---- */
+
+const PARTS = [
+  { grid: 'xmp', name: 'Header', at: 640, len: 64 }, { grid: 'xmp', name: 'Profile 1', at: 704, len: 64 }, { grid: 'xmp', name: 'Profile 2', at: 768, len: 64 },
+  { grid: 'expo', name: 'Header', at: 832, len: 10 }, { grid: 'expo', name: 'Profile 1', at: 842, len: 40 }, { grid: 'expo', name: 'Profile 2', at: 882, len: 40 }, { grid: 'expo', name: 'End', at: 922, len: 38 },
+];
+const cells = Array.from({ length: 320 }, (_, i) => {
+  const c = make('span', 'cell');
+  c.setAttribute('role', 'gridcell');
+  c.dataset.at = AREA + i;
+  c.dataset.field = FIELD_AT[i].at;
+  c.tabIndex = i === 0 || i === 192 ? 0 : -1;
+  return c;
+});
+let rows = [];
+function layRows() {
+  const wide = parseInt(getComputedStyle($('main')).getPropertyValue('--cols'));
+  if (rows.wide === wide) return;
+  const focused = document.activeElement;
+  rows = Object.assign([], { wide });
+  for (const id of ['xmp', 'expo']) {
+    const grid = make('div', 'grid');
+    grid.setAttribute('role', 'grid');
+    grid.setAttribute('aria-label', id === 'xmp' ? 'XMP, bytes 640 to 831' : 'EXPO, bytes 832 to 959');
+    for (const part of PARTS.filter(p => p.grid === id)) {
+      const label = make('p', 'label', make('b', '', part.name), make('span', '', `${part.at} to ${part.at + part.len - 1}`));
+      label.setAttribute('aria-hidden', 'true');
+      const body = make('div', 'part', label);
+      body.setAttribute('role', 'rowgroup');
+      body.setAttribute('aria-label', part.name);
+      for (let at = part.at; at < part.at + part.len; at += wide) {
+        const mine = cells.slice(at - AREA, Math.min(at + wide, part.at + part.len) - AREA);
+        const row = make('div', 'row', ...mine);
+        row.setAttribute('role', 'row');
+        row.dataset.at = at;
+        rows.push({ grid: id, part: part.at, cells: mine });
+        body.append(row);
+      }
+      grid.append(body);
+    }
+    $(id).querySelector('.grid')?.remove();
+    $(id).append(grid);
+  }
+  if (focused?.classList.contains('cell')) focused.focus();
+}
+/** Next to each other in a row, in the same field, of the same origin: one pad. */
+const joined = (a, b) => a && b && FIELD_AT[a.dataset.at - AREA] === FIELD_AT[b.dataset.at - AREA] && a.dataset.o === b.dataset.o && FIELD_AT[a.dataset.at - AREA].len > 1;
+
+function paintBytes(flash) {
+  const changed = [];
+  cells.forEach((c, i) => {
+    const byte = AREA + i, text = good ? hex(good.card[byte]) : '··', origin = good ? good.origins[i] : 0;
+    if (c.textContent !== text) { c.textContent = text; changed.push(byte); }
+    c.dataset.o = origin;
+    const f = FIELD_AT[i];
+    c.setAttribute('aria-label', good ? `Byte ${byte}, ${text}, ${f.key ?? f.kind}, ${ORIGIN_NAMES[origin]}` : `Byte ${byte}, empty`);
+  });
+  for (const r of rows) r.cells.forEach((c, i) => {
+    c.classList.toggle('on-left', joined(r.cells[i - 1], c));
+    c.classList.toggle('on-right', joined(c, r.cells[i + 1]));
+  });
+  if (flash && !still.matches) for (const b of changed) cells[b - AREA].animate([{ transform: 'scale(1.5)' }, { transform: 'none' }], { duration: 380, easing: 'cubic-bezier(.2,.8,.3,1)' });
+  return changed;
+}
+
+const LEGEND = [
+  [1, 'Worked out from values in the file.'],
+  [2, 'Copied from the public half of the card, bytes 0 to 639. A file for other modules should state these values itself.'],
+  [3, 'The file and the card say nothing here, so a rule of the specification fills them.'],
+  [4, 'Fixed bytes by which a motherboard finds each format.'],
+  [6, 'Four checksums of 16 bits. They prove that a block isn\'t damaged, not that its settings are good.'],
+  [0, 'Not used, and always 0.'],
+  [5, 'Nobody has explained these bytes in public. The page doesn\'t hide them, so that somebody can.'],
+];
+const keys = LEGEND.map(([origin]) => {
+  const b = make('button', '', make('i', '', origin === 5 ? '?' : ''), make('span', '', ORIGIN_NAMES[origin]), make('b'));
+  b.type = 'button';
+  b.dataset.o = origin;
+  b.onclick = () => select(sel.origin === origin ? { line: caretLine() } : { origin });
+  return b;
+});
+$('legend').append(...keys);
+
+/* ---- the file: a textarea for writing, and behind it the same text, painted ---- */
+
+const TOKENS = /^([ \t]*)(?:(\[[^#]*)|([^=#"]*)(=)?([^#"]*(?:"[^"]*"?)?[^#]*))?(#.*)?$/;
+function paintLine(el, raw) {
+  const [, blank = '', table, key, eq, value, comment] = TOKENS.exec(raw) ?? [null, raw];
+  const text = make('span', 'text', blank);
+  for (const [cls, part] of [['table', table], ['key', key], ['eq', eq], ['value', value], ['comment', comment]]) if (part) text.append(make('span', cls, part));
+  // Whatever the pattern missed is still shown: the painted text must equal the text.
+  if (text.textContent !== raw) text.replaceChildren(raw);
+  el.replaceChildren(text);
+  el.raw = raw;
+}
+function paintFile(lines) {
+  while (mirror.children.length > lines.length) mirror.lastElementChild.remove();
+  while (mirror.children.length < lines.length) { const el = make('div', 'ln'); el.dataset.n = mirror.children.length + 1; mirror.append(el); }
+  lines.forEach((raw, i) => { const el = mirror.children[i]; if (el.raw !== raw) paintLine(el, raw); });
+}
+function caretLine() {
+  let line = 1;
+  for (let i = area.value.indexOf('\n'); i !== -1 && i < area.selectionStart; i = area.value.indexOf('\n', i + 1)) line++;
+  return line;
+}
+
+/** The text or the card has changed: ask the module again, and draw everything. */
+function update(flash = false) {
+  const text = area.value, bytes = encode(text), lines = text.split('\n');
+  const long = bytes.length > TEXT_BYTES || lines.length > TEXT_LINES;
+  $('page').classList.toggle('plain', long);
+  if (long) {
+    mirror.replaceChildren();
+    now = new Index('');
+    wrong = { line: 0, message: 'This text is too long. The page takes up to 64 KB and 2,000 lines.' };
+  } else {
+    const answer = ofp.write(bytes, base.card);
+    now = new Index(text);
+    wrong = answer.ok ? null : { line: answer.line, message: whyNot(answer, text, now) };
+    if (answer.ok) good = { text, index: now, card: answer.card, origins: answer.origins };
+    paintFile(lines);
+  }
+  const changed = paintBytes(flash);
+  paintState();
+  paintSelection(flash ? changed : []);
+}
+
+function paintState() {
+  const board = $('board'), at = wrong?.line ? ` Fix line ${wrong.line}` : '';
+  board.classList.toggle('old', !!wrong && !!good);
+  board.classList.toggle('none', !good);
+  $('state').replaceChildren(...!wrong ? [`Written on ${base.name}`]
+    : good ? [make('b', '', 'Old bytes'), ` They belong to the last file that was right.${at && at + ' to renew them.'}`]
+      : [make('b', '', 'No bytes yet'), at ? `${at}, and both formats appear.` : '']);
+  $('savecard').disabled = !!wrong;
+  for (const b of keys) {
+    const n = good ? good.origins.reduce((sum, o) => sum + (o == b.dataset.o), 0) : 0;
+    b.lastElementChild.textContent = n;
+    b.disabled = !n;
+  }
+  area.setAttribute('aria-invalid', !!wrong);
+  // Said a moment later, so that a screen reader doesn't speak at every key.
+  clearTimeout(paintState.timer);
+  const words = wrong ? (wrong.line ? `Line ${wrong.line}: ` : '') + wrong.message : '';
+  if (words !== paintState.last) paintState.timer = setTimeout(() => { $('live').textContent = words || (paintState.last ? 'The file is right again.' : ''); paintState.last = words; }, 700);
+}
+
+/* ---- pointing at things ---- */
+
+function select(next) {
+  sel = next;
+  paintSelection([]);
+}
+function paintSelection(changed) {
+  // While the file is wrong, its lines and the old bytes don't belong together.
+  let bytes = [], lines = [];
+  if (sel.line) { lines = [sel.line]; if (good && !wrong) bytes = good.index.bytesOf(sel.line); }
+  else if (sel.byte) { bytes = [sel.byte]; if (good && !wrong) lines = good.index.linesOf(sel.byte); }
+  else if (good) bytes = cells.filter(c => c.dataset.o == sel.origin).map(c => +c.dataset.at);
+  const lit = new Set(bytes), whole = sel.byte ? FIELD_AT[sel.byte - AREA] : null;
+  for (const c of cells) {
+    const at = +c.dataset.at;
+    c.classList.toggle('lit', lit.has(at) || !!whole && whole.len === 2 && FIELD_AT[at - AREA] === whole);
+    c.setAttribute('aria-selected', at === sel.byte);
+  }
+  $('board').classList.toggle('some', sel.origin !== undefined);
+  for (const b of keys) b.setAttribute('aria-pressed', sel.origin == b.dataset.o);
+  [...mirror.children].forEach((el, i) => {
+    el.classList.toggle('on', lines[0] === i + 1);
+    el.classList.toggle('also', lines.indexOf(i + 1) > 0);
+    el.classList.toggle('wrong', wrong?.line === i + 1);
+  });
+  readout(bytes);
+  placeNudge();
+  placeNote();
+  trace = { lines: wrong ? [] : lines, changed: new Set(changed) };
+  draw(true);
+}
+
+function readout(bytes) {
+  const big = $('big'), words = $('words'), go = (text, f) => { const b = make('button', 'go', text); b.type = 'button'; b.onclick = f; return b; };
+  if (sel.byte && good) {
+    const a = aboutByte(sel.byte, good), pad = make('span', 'cell', a.hex);
+    pad.dataset.o = a.origin;
+    big.replaceChildren(pad, make('span', '', a.title));
+    const more = make('p', 'more');
+    if (!wrong) for (const l of a.lines.slice(0, 3)) more.append(go(`Line ${l}: ${lineText(l)}`, () => toLine(l)));
+    if (a.twin) more.append(go(a.twin.same ? `Same value in ${a.twin.format}, byte ${a.twin.at}` : `Another value in ${a.twin.format}, byte ${a.twin.at}`, () => toByte(a.twin.at)));
+    words.replaceChildren(
+      make('p', 'main', make('b', '', a.value), a.number ? ` ${a.number}` : ''),
+      make('p', '', `${a.text} `, make('span', 'where', `${ORIGIN_NAMES[a.origin]}. ${a.where}.`)), more);
+  } else if (sel.origin !== undefined) {
+    const pad = make('span', 'cell', sel.origin === 5 ? '?' : '');
+    pad.dataset.o = sel.origin;
+    big.replaceChildren(pad, make('span', '', plural(bytes.length, 'byte')));
+    const more = make('p', 'more');
+    if (sel.origin === 5) for (const run of runs(bytes).slice(0, 6)) more.append(go(run.length > 1 ? `Bytes ${run[0]} to ${run.at(-1)}` : `Byte ${run[0]}`, () => toByte(run[0])));
+    words.replaceChildren(make('p', 'main', make('b', '', ORIGIN_NAMES[sel.origin])), make('p', '', LEGEND.find(l => l[0] === sel.origin)[1]), more);
+  } else {
+    big.replaceChildren(make('span', '', `Line ${sel.line}`));
+    if (wrong) {
+      const same = wrong.line === sel.line || !wrong.line;
+      words.replaceChildren(make('p', 'main', make('b', '', same ? lineText(sel.line) || 'This line' : `Line ${wrong.line} needs a fix`)), make('p', '', wrong.message));
+      return;
+    }
+    const fields = [...new Set(bytes.map(b => FIELD_AT[b - AREA]))], more = make('p', 'more'), count = f => fields.filter(x => x.format === f).length;
+    if (fields.length > 5) more.append(`It reaches ${[count('xmp') && plural(count('xmp'), 'place') + ' in XMP', count('expo') && plural(count('expo'), 'place') + ' in EXPO'].filter(Boolean).join(' and ')}. The checksums follow.`);
+    else for (const f of fields) {
+      const mine = bytes.filter(b => FIELD_AT[b - AREA] === f);
+      more.append(go(`${f.block.format} ${mine.length > 1 ? `${mine[0]} to ${mine.at(-1)}` : mine[0]}: ${mine.slice(0, 4).map(b => hex(good.card[b])).join(' ')}${mine.length > 4 ? ' …' : ''}`, () => toByte(mine[0])));
+    }
+    const said = aboutLine(sel.line, now, lineText(sel.line));
+    if (!fields.length && now.lines[sel.line]?.key in KEYS) more.append('It changes no byte in this file, because something more exact wins.');
+    words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || 'Empty line')), make('p', '', said), more);
+  }
+}
+const lineText = n => { const t = (area.value.split('\n')[n - 1] ?? '').trim(); return t.length > 46 ? t.slice(0, 45) + '…' : t; };
+const runs = bytes => bytes.reduce((all, b) => { const last = all.at(-1); if (last?.at(-1) === b - 1) last.push(b); else all.push([b]); return all; }, []);
+
+function toByte(byte) {
+  cells[byte - AREA].focus();
+  cells[byte - AREA].scrollIntoView({ block: 'nearest' });
+}
+function toLine(line) {
+  const lines = area.value.split('\n'), from = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0), eq = lines[line - 1].indexOf('=');
+  area.focus();
+  area.setSelectionRange(from + (eq < 0 ? 0 : eq + 2), from + lines[line - 1].replace(/\s*(#.*)?$/, '').length);
+  select({ line });
+  mirror.children[line - 1]?.scrollIntoView({ block: 'nearest' });
+}
+
+/* ---- the two buttons, and the message at a wrong line ---- */
+
+function placeNudge() {
+  const el = mirror.children[sel.line - 1], here = now.lines[sel.line], ok = el && here?.key in KEYS && step(here.key, here.value, true) !== null;
+  $('nudge').hidden = !ok;
+  if (!ok) return;
+  $('nudge').style.top = `${el.offsetTop}px`;
+  const flag = KEYS[here.key].flag;
+  $('less').hidden = flag;
+  $('more').textContent = flag ? '⇄' : '+';
+  $('less').setAttribute('aria-label', `${here.key} lower`);
+  $('more').setAttribute('aria-label', flag ? `Switch ${here.key}` : `${here.key} higher`);
+}
+function nudge(up) {
+  const { key, value } = now.lines[sel.line] ?? {}, next = key && step(key, value, up);
+  if (!next || next === value) return;
+  const from = area.value.split('\n').slice(0, sel.line - 1).reduce((n, l) => n + l.length + 1, 0), at = area.value.indexOf(value, area.value.indexOf('=', from));
+  area.setRangeText(next, at, at + value.length, 'preserve');
+  edited();
+}
+$('less').onclick = () => nudge(false);
+$('more').onclick = () => nudge(true);
+
+function placeNote() {
+  const note = $('note'), el = wrong && mirror.children[wrong.line - 1];
+  note.hidden = !el;
+  if (!el) return;
+  note.textContent = wrong.message;
+  // Beside the line if there is room, so that it covers no other line; if not, below it.
+  const page = $('page').getBoundingClientRect(), right = i => { const t = mirror.children[i]?.firstElementChild; return t ? t.getBoundingClientRect().right - page.left : 0; };
+  const left = Math.max(right(wrong.line - 1), right(wrong.line), right(wrong.line + 1)) + 22, room = page.width - left - (sel.line === wrong.line && !$('nudge').hidden ? $('nudge').offsetWidth + 14 : 4);
+  const beside = room > 150 && el.offsetHeight < 40;
+  note.classList.toggle('below', !beside);
+  note.style.left = beside ? `${left}px` : '';
+  note.style.maxWidth = beside ? `${room}px` : '';
+  note.style.top = `${beside ? el.offsetTop : el.offsetTop + el.offsetHeight}px`;
+}
+
+/* ---- the copper between a line and its bytes, see traces.js ---- */
+
+let trace = { lines: [], changed: new Set() }, waiting = 0;
+function draw(pulse = false) {
+  draw.pulse ||= pulse;
+  waiting ||= requestAnimationFrame(() => {
+    waiting = 0;
+    const view = { main: $('main'), board: $('board'), sheet: $('sheet'), nudge: $('nudge'), mirror, cells, rows };
+    drawSilk($('silk'), view);
+    drawNet($('net'), view, draw.pulse ? trace : { ...trace, changed: new Set() }, still.matches);
+    draw.pulse = false;
+  });
+}
+new ResizeObserver(() => { const before = rows.wide; layRows(); if (before !== rows.wide && ofp) paintBytes(false); placeNudge(); placeNote(); draw(); }).observe($('main'));
+$('sheet').addEventListener('scroll', () => draw(), { passive: true });
+document.fonts.ready.then(() => { placeNote(); draw(); });
+
+/* ---- keyboard and mouse ---- */
+
+for (const c of cells) c.addEventListener('focus', () => {
+  const at = +c.dataset.at, first = at < 832 ? 0 : 192;
+  for (const other of cells.slice(first, first ? 320 : 192)) other.tabIndex = other === c ? 0 : -1;
+  if (sel.byte !== at) select({ byte: at });
+});
+$('grids').addEventListener('keydown', e => {
+  const c = e.target.closest?.('.cell');
+  if (!c || e.altKey || e.metaKey) return;
+  const at = +c.dataset.at, [first, last] = at < 832 ? [640, 831] : [832, 959];
+  const mine = rows.filter(r => r.grid === (at < 832 ? 'xmp' : 'expo')), y = mine.findIndex(r => r.cells.includes(c)), x = mine[y].cells.indexOf(c);
+  const inRow = r => r && +r.cells[Math.min(x, r.cells.length - 1)].dataset.at, starts = [...new Set(mine.map(r => r.part))];
+  const to = {
+    ArrowRight: Math.min(at + 1, last), ArrowLeft: Math.max(at - 1, first),
+    ArrowDown: inRow(mine[y + 1]) ?? at, ArrowUp: inRow(mine[y - 1]) ?? at,
+    Home: e.ctrlKey ? first : +mine[y].cells[0].dataset.at, End: e.ctrlKey ? last : +mine[y].cells.at(-1).dataset.at,
+    PageDown: starts.find(s => s > at) ?? last, PageUp: starts.findLast(s => s < at) ?? first,
+  }[e.key];
+  if (to !== undefined) { e.preventDefault(); toByte(to); }
+  else if ((e.key === 'Enter' || e.key === ' ') && good && !wrong) {
+    e.preventDefault();
+    const [line] = good.index.linesOf(at);
+    if (line) toLine(line);
+  }
+});
+document.addEventListener('selectionchange', () => {
+  if (document.activeElement !== area) return;
+  const line = caretLine();
+  if (sel.line !== line) select({ line });
+});
+area.addEventListener('focus', () => { if (!sel.line) select({ line: caretLine() }); });
+
+/** The reader changed the text. The address then no longer holds this file, so it goes. */
+function edited() {
+  if (location.hash.startsWith('#ofp')) history.replaceState(null, '', location.pathname + location.search);
+  $('undo').hidden = true;
+  $('address').hidden = true;
+  say('');
+  update(true);
+}
+area.addEventListener('input', () => { sel = { line: caretLine() }; edited(); });
+
+/* ---- open, save, link ---- */
+
+function say(words, more = {}) {
+  $('status').textContent = words;
+  $('status').classList.toggle('bad', !!more.bad);
+  $('undo').hidden = !more.undo;
+  if (more.undo) $('undo').onclick = () => { show(more.undo); say('Your file is back.'); $('address').hidden = true; };
+  if (!more.link) $('address').hidden = true;
+}
+const snapshot = () => ({ text: area.value, base, good });
+/** Puts another file, and maybe another card, on the page. Without `good` nothing of the old file stays. */
+function show({ text, base: other = base, good: last = null }) {
+  base = other;
+  good = last;
+  area.value = text;
+  area.setSelectionRange(0, 0);
+  $('sheet').scrollTop = 0;
+  sel = { line: 1 };
+  update();
+  const first = now.profiles[0]?.both;
+  if (!wrong && first) select({ line: (first.cl ?? { line: 1 }).line });
+  else if (wrong?.line) select({ line: wrong.line });
+}
+function save(name, content, type) {
+  const url = URL.createObjectURL(new Blob([content], { type })), a = make('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+$('savefile').onclick = () => { save('profile.ofp.toml', area.value, 'application/toml'); say('Saved profile.ofp.toml.'); };
+$('savecard').onclick = () => {
+  const name = base === start.base ? 'new-card.bin' : base.name.replace(/\.[^.]*$/, '') + '-new.bin';
+  save(name, good.card, 'application/octet-stream');
+  say(`Saved ${name}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.`);
+};
+$('link').onclick = async () => {
+  const hash = toHash(area.value);
+  if (!hash) return say(`This file is too long for a link, which takes up to ${LINK_BYTES / 1024} KB. Save it and send the file.`, { bad: true });
+  const address = $('address'), fromCard = good && !wrong ? good.origins.reduce((n, o) => n + (o === 2), 0) : 0;
+  address.value = location.href.split('#')[0] + hash;
+  address.hidden = false;
+  const own = base !== start.base && fromCard ? ` Your card isn't in it, so ${plural(fromCard, 'byte')} from your card will differ.` : '';
+  try {
+    await navigator.clipboard.writeText(address.value);
+    say(`Link copied. The whole file is inside it, after the #.${own}`, { link: true });
+  } catch {
+    address.focus();
+    address.select();
+    say(`Copy this link. The whole file is inside it, after the #.${own}`, { link: true });
+  }
+};
+$('address').onfocus = () => $('address').select();
+$('example').onclick = () => { const undo = snapshot(); show({ text: start.text, base: start.base }); say('This is the example again.', { undo }); };
+$('open').onclick = () => $('pick').click();
+$('pick').onchange = async () => { const [file] = $('pick').files; if (file) await open(file); $('pick').value = ''; };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', async e => { e.preventDefault(); const file = e.dataTransfer?.files[0]; if (file) await open(file); });
+
+/** A card or an OFP file from the reader's computer. A refusal leaves everything as it was. */
+async function open(file) {
+  const name = file.name.length > 40 ? file.name.slice(0, 39) + '…' : file.name, undo = snapshot();
+  if (file.size > TEXT_BYTES) return say(`${name} is too large. A card has exactly 1,024 bytes, and a file has up to 64 KB.`, { bad: true });
+  let bytes, text = null;
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return say(`The browser couldn't read ${name}.`, { bad: true }); }
+  try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { /* not a text */ }
+  // A card always holds control characters, a text never does. So a text of 1,024 bytes stays a text.
+  if (text !== null && !/[\0-\x08\x0B\x0C\x0E-\x1F]/.test(text)) {
+    if (text.startsWith('\uFEFF')) return say(`${name} starts with a byte order mark. Save it as plain UTF-8, then open it again.`, { bad: true });
+    show({ text });
+    return say(`Opened ${name}.`, { undo });
+  }
+  const answer = ofp.read(bytes), own = { card: bytes, name };
+  if (answer.ok) {
+    show({ text: new TextDecoder().decode(answer.text), base: own });
+    const same = good && !wrong && good.card.every((b, i) => b === bytes[i]);
+    return say(same ? `Read ${name}. This file gives the same 320 bytes, and ${answer.unknown ? plural(answer.unknown, 'byte') + ' can\'t be explained' : 'every byte has an explanation'}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { undo, bad: !same });
+  }
+  if (answer.kind === 'noprofile' && ofp.write(encode(start.text), bytes).ok) {
+    show({ text: undo.text, base: own });
+    return say(`${name} has no fast profile yet. Your file stays, and is written on this card now.`, { undo });
+  }
+  say(`${name}: ${whyNotCard(answer, bytes, ofp.check(bytes))} Nothing has changed.`, { bad: true });
+}
+
+/** The file in the address, if there is one. */
+function openLink(first) {
+  const found = fromHash(location.hash);
+  if (first && !found?.text) show({ text: start.text });
+  if (!found) return;
+  if (found.problem) return say(found.problem + (first ? ' You see the example instead.' : ' Your file is still here.'), { bad: true });
+  const undo = first ? undefined : snapshot();
+  if (found.text === '') return say('This link holds an empty file.', { bad: true });
+  show({ text: found.text, base: start.base });
+  say('This file came with the link, so somebody else wrote it. Look at it before you use it.', { undo });
+}
+addEventListener('hashchange', () => openLink(false));
+
+/* ---- start ---- */
+
+try {
+  const get = async (name, as) => { const r = await fetch(name); if (!r.ok) throw new Error(`${name}: ${r.status}`); return r[as](); };
+  const [wasm, card, text] = await Promise.all([get('ofp.wasm', 'arrayBuffer'), get('card.hex', 'text'), get('example.ofp.toml', 'text')]);
+  ofp = await load(wasm);
+  start = { text: text.replaceAll('\r', ''), base: { name: 'the example card', card: Uint8Array.from(card.replace(/^#.*$/gm, '').match(/[0-9A-F]{2}/gi), h => parseInt(h, 16)) } };
+  base = start.base;
+  layRows();
+  openLink(true);
+  document.documentElement.classList.add('ready');
+} catch (e) {
+  console.error(e);
+  say('The page couldn\'t start. Please reload it. It needs a browser with WebAssembly, from 2023 or newer.', { bad: true });
+}

@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- A link can bring a file from a stranger. So: no code but ours, no request to any other
+     server, and with trusted types the browser itself refuses to turn text into HTML. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Open Fast Profile playground</title>
+<meta name="description" content="One small text file for the fast settings of a DDR5 memory stick. Change a number, and see the bytes of Intel XMP 3.0 and AMD EXPO change with it.">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="routed-400.woff" as="font" type="font/woff" crossorigin>
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main id="main">
+  <section id="paper" aria-label="The file">
+    <header>
+      <h1>Open Fast Profile</h1>
+      <p>The fast settings of a DDR5 memory stick, in one small text file. Change a number, and Intel XMP and AMD EXPO change with it.</p>
+    </header>
+    <div id="sheet">
+      <div id="page">
+        <div id="mirror" aria-hidden="true"></div>
+        <textarea id="file" aria-label="OFP file" aria-describedby="hint" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" translate="no"></textarea>
+        <p id="hint" hidden>The bytes of the line with the cursor are marked on the board. The two buttons after this field change its number.</p>
+        <div id="nudge" hidden><button type="button" id="less">−</button><button type="button" id="more">+</button></div>
+        <p id="note" hidden></p>
+      </div>
+    </div>
+    <div id="tools">
+      <button type="button" id="open">Open</button>
+      <button type="button" id="savefile">Save file</button>
+      <button type="button" id="link">Copy link</button>
+      <button type="button" id="example">Example</button>
+      <input type="file" id="pick" hidden aria-label="A card of 1,024 bytes, or an OFP file">
+      <div id="said"><p id="status" role="status"></p><button type="button" id="undo" hidden>Undo</button><input id="address" readonly hidden aria-label="Link to this file"></div>
+    </div>
+    <p id="safe">This page never touches the memory in your computer, and it sends nothing anywhere.</p>
+  </section>
+
+  <section id="board" aria-label="The card">
+    <div id="top">
+      <p id="state"></p>
+      <button type="button" id="savecard">Save card</button>
+    </div>
+    <div id="grids">
+      <div id="xmp"><h2>Intel XMP 3.0</h2></div>
+      <div id="expo"><h2>AMD EXPO</h2></div>
+    </div>
+    <div id="legend" role="group" aria-label="Where the bytes come from"></div>
+    <div id="readout">
+      <div id="big"></div>
+      <div id="words"></div>
+    </div>
+  </section>
+  <svg id="silk" aria-hidden="true"></svg>
+  <svg id="net" aria-hidden="true"></svg>
+</main>
+<p id="live" class="unseen" role="alert"></p>
+<noscript><p>This page needs JavaScript. The same tool runs on your computer: see ofp.py in the repository.</p></noscript>
+
+<footer>
+  <section>
+    <h2>What you see</h2>
+    <p>A DDR5 memory stick can hold faster settings than the basic standard. It stores them twice: 192 bytes for Intel XMP and 128 bytes for AMD EXPO. On the left are the settings as plain text. On the right are the bytes that a motherboard reads.</p>
+  </section>
+  <section>
+    <h2>Before you use a card</h2>
+    <p>This page only makes files. Don't write a card to a memory stick unless you can bring the old one back with a programmer. Settings can be wrong for your memory, even if every checksum fits.</p>
+  </section>
+  <section>
+    <h2>The rules behind it</h2>
+    <p>Every byte follows the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md">specification</a>, version 0.1, a draft. The page runs the same <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/rust">Rust code</a> as the command line tool. It passes all 142 cases of the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/suite">test suite</a>.</p>
+  </section>
+  <p id="marks">XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc. This project isn't connected to, or approved by, Intel, AMD or JEDEC. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile">Source code</a>, Apache 2.0.</p>
+</footer>
+</body>
+</html>
