@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: If you use Open Fast Profile, please cite it like this.
+title: "Open Fast Profile (OFP)"
+abstract: >-
+  An open text file format for the fast settings of a DDR5 memory module, with a specification, a test
+  suite and tools that turn it into Intel XMP 3.0 and AMD EXPO bytes and back.
+type: software
+authors:
+  - given-names: Mert Efe
+    family-names: Şensoy
+    affiliation: Pactolus Microelectronics
+version: 0.1.0
+# The licence of the code. SPEC.md is CC BY 4.0, test cases and examples are CC0 1.0.
+license: Apache-2.0
+repository-code: https://github.com/Pactolus-Microelectronics/open-fast-profile
+keywords:
+  - DDR5
+  - SPD
+  - XMP
+  - EXPO

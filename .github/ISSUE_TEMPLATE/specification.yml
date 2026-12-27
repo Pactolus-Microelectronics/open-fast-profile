@@ -1,0 +1,22 @@
+name: A problem in the specification
+description: A sentence in SPEC.md that isn't clear, isn't true, or is missing
+title: "Spec: "
+body:
+  - type: textarea
+    id: sentence
+    attributes:
+      label: Which sentence?
+      description: Section and quote. If something is missing, say what you can't write down today.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What is wrong with it, and how do you know?
+      description: A public source, a public dump, or a file and the two answers it gets. Nothing from a confidential document, please.
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: A better sentence, if you have one

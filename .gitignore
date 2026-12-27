@@ -1,2 +1,7 @@
 target/
 __pycache__/
+/c/ofp
+/c/ofp.exe
+/c/fuzzer
+/c/fuzzer.exe
+/c/*.o
