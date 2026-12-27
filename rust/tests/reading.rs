@@ -76,6 +76,26 @@ fn the_other_ticks_are_the_nearest_numbers() {
     }
 }
 
+/// Each format stores its own tick, so each one gets its own `speed` and ticks if
+/// they aren't the same. No exact value is needed then.
+#[test]
+fn each_format_has_its_own_speed_and_ticks() {
+    let expo = |lines: &str| {
+        let text = there_and_back("xmp+expo", &format!("speed = 6400\ncl = 38\n[profile.expo]\n{lines}"));
+        assert_eq!(number(&text, "speed"), Some(6400), "XMP comes first\n{text}");
+        text.split_once("[profile.expo]\n").map_or(String::new(), |(_, lines)| lines.into())
+    };
+    for speed in (3200..=12800).step_by(100) {
+        let line = format!("speed = {speed}\n");
+        assert_eq!(expo(&line), if speed == 6400 { "" } else { &line });
+    }
+    let ticks = "cl = 36\ntrcd = 40\ntrp = 41\ntras = 59\n";
+    assert_eq!(expo(ticks), ticks);
+    // 12,000 ps are 38.46 ticks of 312 ps, but 12,400 ps are 39.74.
+    assert_eq!(expo("trcd_ps = 12000\n"), "trcd_ps = 12000\n");
+    assert_eq!(expo("trcd_ps = 12400\n"), "trcd = 40\ntrcd_ps = 12400\n");
+}
+
 /// "It should use `[[unknown]]` only for bytes that no key describes." Here every
 /// key has a value that no rule gives, so every line must come back.
 #[test]
