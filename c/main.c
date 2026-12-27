@@ -11,7 +11,9 @@
  * Contents: 1 what differs between Windows and other systems, 2 loading and saving, 3 the commands.
  */
 #ifdef _WIN32
+#ifndef _CRT_SECURE_NO_WARNINGS
 #define _CRT_SECURE_NO_WARNINGS /* Microsoft's headers call the normal C functions deprecated */
+#endif
 #define WIN32_LEAN_AND_MEAN
 #else
 #define _XOPEN_SOURCE 700 /* -std=c99 hides everything but C itself, for example stat() */

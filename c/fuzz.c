@@ -13,6 +13,9 @@
  * Every input sits in a block of memory of exactly its size, so the address sanitizer sees a read
  * that goes one byte too far. The same COUNT and SEED always give the same inputs.
  */
+#if defined _WIN32 && !defined _CRT_SECURE_NO_WARNINGS
+#define _CRT_SECURE_NO_WARNINGS /* Microsoft's headers call fopen() deprecated */
+#endif
 #include "ofp.h"
 
 #include <stdio.h>
