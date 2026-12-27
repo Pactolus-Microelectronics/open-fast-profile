@@ -179,6 +179,7 @@ function update(flash = false) {
   }
   const changed = paintBytes(flash);
   paintState();
+  glance();
   paintSelection(flash ? changed : []);
 }
 
@@ -192,7 +193,7 @@ function paintState() {
   // The example card isn't a card of any module, so nobody gets it as a file.
   // A description counts for a screen reader even while it is hidden. So each one is there only while it is true.
   $('why').hidden = base !== start.base;
-  if (base === start.base) $('savecard').setAttribute('aria-describedby', 'why'); else $('savecard').removeAttribute('aria-describedby');
+  $('savecard').setAttribute('aria-describedby', base === start.base ? 'why' : 'facts');
   $('savecard').disabled = !!wrong || base === start.base;
   $('foreign').hidden = !about.foreign;
   area.setAttribute('aria-describedby', about.foreign ? 'foreign hint' : 'hint');
@@ -201,11 +202,7 @@ function paintState() {
   // A long file can hide a value far below. These lines come from the bytes, so nothing can hide there.
   // So the box never goes away, and says it when there are no bytes.
   if (getComputedStyle($('main')).getPropertyValue('--mode').trim() === 'phone') placeFacts();
-  if (good) {
-    const { lines, standard } = onCard(good, ofp.check);
-    const list = lines.map(({ side, words, volts }) => make('li', side, words, ...volts.flatMap(([volt, higher], i) => [' ', make('span', higher ? 'volt higher' : 'volt', volt + (volts[i + 1] ? ',' : ''))])));
-    $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...list), ...standard ? [make('p', '', standard)] : []);
-  } else $('facts').replaceChildren(make('p', '', 'No bytes yet, so there is no voltage to show.'));
+  paintFacts();
   for (const b of keys) {
     const n = good ? good.origins.reduce((sum, o) => sum + (o == b.dataset.o), 0) : 0;
     b.lastElementChild.textContent = n;
@@ -216,6 +213,51 @@ function paintState() {
   clearTimeout(paintState.timer);
   const words = wrong ? (wrong.line ? `Line ${wrong.line}: ` : '') + wrong.message : '';
   if (words !== paintState.last) paintState.timer = setTimeout(() => { $('live').textContent = words || (paintState.last ? 'The file is right again.' : ''); paintState.last = words; }, 700);
+}
+
+/* ---- the voltages: no card is saved before they were on the screen ---- */
+
+/* What stands above the board now, and which parts of it nobody has had in front of them yet. Other bytes make every
+   part new, also if the old bytes come back later. So it never matters how a file got here. */
+let facts = { of: '', unseen: new Set() }, asked = -Infinity;
+function paintFacts() {
+  const { lines, standard } = good ? onCard(good, ofp.check) : { lines: [] }, of = `${good?.card} ${JSON.stringify(lines)}`;
+  if (of !== facts.of) {
+    const list = lines.map(({ side, words, volts }) => make('li', volts.length ? `${side} look` : side, make('span', '', words), ...volts.flatMap(([volt, higher], i) => [' ', make('span', higher ? 'volt higher' : 'volt', volt + (volts[i + 1] ? ',' : ''))])));
+    $('facts').replaceChildren(...good ? [make('ul', '', ...list)] : [], ...good && !standard ? [] : [make('p', '', standard ?? 'No bytes yet, so there is no voltage to show.')]);
+    facts = { of, unseen: new Set($('facts').querySelectorAll('.look span')) };
+  }
+  $('facts').querySelector('b')?.remove();
+  if (good && wrong) $('facts').prepend(make('b', '', 'Old bytes'));
+}
+/** Can this be read now? It must be inside the window, and inside what two fingers or a keyboard leave of it, with nothing on top. */
+function inSight(part) {
+  const { offsetLeft: x0, offsetTop: y0, width, height } = visualViewport, boxes = [...part.getClientRects()];
+  return !!boxes.length && boxes.every(b => b.left > x0 - 1 && b.top > y0 - 1 && b.right < x0 + width + 1 && b.bottom < y0 + height + 1
+    && [b.left + 2, (b.left + b.right) / 2, b.right - 2].every(x => [b.top + 2, b.bottom - 2].every(y => $('facts').contains(document.elementFromPoint(x, y)))));
+}
+const look = () => { for (const part of facts.unseen) if (inSight(part)) facts.unseen.delete(part); };
+/** Only what stands still for a moment counts as seen, and not what flies past. */
+function glance() {
+  clearTimeout(glance.timer);
+  glance.timer = setTimeout(() => requestAnimationFrame(look), 300);
+}
+for (const on of [window, visualViewport]) for (const kind of ['scroll', 'resize']) on.addEventListener(kind, glance, { passive: true });
+/** Brings the first unseen line to the screen, with the reason above it. The next press then goes on from there, so a
+    small screen only takes more presses. If nothing helps, the browser itself asks, and nothing can cover that. */
+function askToLook() {
+  const words = 'Look at these voltages first. Then press Save card again.', [first] = facts.unseen, why = make('li', 'both ask', words);
+  $('facts').querySelector('.ask')?.remove();
+  first.closest('li').before(why);
+  $('facts').scrollIntoView({ block: 'nearest' });
+  if (!inSight(why) || !inSight(first)) why.scrollIntoView({ block: 'start' });
+  if (!inSight(first)) return confirm(`This screen can't show all voltages. The new card holds:\n\n${[...$('facts').querySelectorAll('li:not(.ask)')].map(l => l.textContent).join('\n')}\n\nSave it?`);
+  say(words, { quiet: true });
+  clearTimeout(tell.timer);
+  $('told').textContent = $('facts').textContent; // the same lines for a screen reader
+  asked = performance.now();
+  glance();
+  return false;
 }
 
 /* ---- pointing at things ---- */
@@ -535,6 +577,11 @@ function save(name, content, type) {
 
 $('savefile').onclick = () => { save('profile.ofp.toml', fileText(), 'application/toml'); about.unsaved = false; say('Saved profile.ofp.toml.'); };
 $('savecard').onclick = () => {
+  if (performance.now() - asked < 600) return; // a double click is one press
+  paintFacts(); // the lines of exactly the bytes that go to the disk
+  look();
+  if (facts.unseen.size && !askToLook()) return;
+  $('facts').querySelector('.ask')?.remove();
   const name = base.name.replace(/\.[^.]*$/, '') + (about.foreign ? '-from-link.bin' : '-new.bin');
   save(name, good.card, 'application/octet-stream');
   say(`Saved ${name}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.${about.foreign ? ' The settings came with the link, from somebody else.' : ''}`);

@@ -78,6 +78,48 @@ async function download(page, button) {
   return { name: d.suggestedFilename(), body: readFileSync(await d.path()) };
 }
 
+/* Save card and the voltages. This judge knows only boxes, and not how the page looks at its own lines. */
+const phone = { viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true };
+const stick = (mv, more = '') => `[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = ${mv}\n${more}`;
+/** Seven lines, and the high voltage stands in the last one of them. */
+const crowded = 'ofp = "0.1"\n' + stick(1100, 'vpp_mv = 1850\nvmc_mv = 1150\n') + stick(1100) + '[profile.expo]\nvdd_mv = 1500\nvpp_mv = 2100\n[[unknown]]\nat = 643\nbytes = [7]\n[[unknown]]\nat = 896\nbytes = [0x30, 0x22, 0x22, 0, 0x22]\n';
+const calm = 'ofp = "0.1"\n' + stick(1100), evil = 'ofp = "0.1"\n' + stick(1500, 'vpp_mv = 2100\n');
+/** Every voltage with its line, and whether it is inside the window and above the panel. */
+const lines = page => page.locator('#facts .volt').evaluateAll(all => {
+  const end = Math.min(innerHeight, document.getElementById('readout').getBoundingClientRect().top) + 1;
+  return all.map(v => { const r = v.getBoundingClientRect(); return { text: `${v.textContent} in ${v.closest('li').textContent}`, on: r.height > 0 && r.top >= -1 && r.bottom <= end }; });
+});
+/** Presses Save card until it saves. Every line must have been on the screen before that. Returns how many presses it took, and the card. */
+async function saveCard(page, press = () => page.click('#savecard')) {
+  const had = new Set();
+  for (let n = 1; n <= 12; n++) {
+    await page.locator('#savecard').scrollIntoViewIfNeeded(); // like a person who looks for the button
+    for (const l of await lines(page)) if (l.on) had.add(l.text);
+    const [d] = await Promise.all([page.waitForEvent('download', { timeout: 1200 }).catch(() => null), press()]), all = await lines(page);
+    if (d) {
+      assert.deepEqual(all.map(l => l.text).filter(l => !had.has(l)), [], `saved at press ${n}, and these voltages were never on the screen`);
+      return { presses: n, name: d.suggestedFilename(), body: readFileSync(await d.path()) };
+    }
+    // Not saved: then one sentence says why, right where the page has scrolled to.
+    assert.match(await status(page), /^Look at these voltages first\. Then press Save card again\.$/);
+    const why = await page.locator('#facts').getByText('Look at these voltages first').boundingBox(), panel = await page.locator('#readout').boundingBox();
+    assert.ok(why && why.y >= -1 && why.y + why.height <= panel.y + 1, 'the reason is on the screen');
+    assert.ok(all.some(l => l.on && !had.has(l.text)), 'every press brings a new voltage to the screen');
+    for (const l of all) if (l.on) had.add(l.text); // the page has stood still here for a second
+  }
+  assert.fail('twelve presses, and nothing is saved');
+}
+/** A window with a file from a link, written on the reader's own stick. */
+async function onOwnStick(open, linked, options = phone) {
+  const page = await open(toHash(linked), options);
+  await choose(page, file('mystick.bin', tool(calm, hexCard('suite/card-b.hex'))));
+  await page.click('#undo');
+  assert.equal(await text(page), linked);
+  return page;
+}
+const goTo = async (page, t) => { await page.evaluate(h => { location.hash = h; }, toHash(t)); await page.waitForFunction(x => document.getElementById('file').value === x, t); };
+const toButton = page => page.evaluate(() => { const b = document.getElementById('savecard'); scrollBy(0, b.getBoundingClientRect().top - 60); });
+
 const cases = {
   async 'first load shows the example in both formats'(open) {
     const page = await open();
@@ -639,6 +681,160 @@ const cases = {
     assert.ok(await page.isDisabled('#savecard'), 'the example comes with its own card');
   },
 
+  /* The next cases are one promise: no card is saved before its voltages were on the screen. */
+  async 'voltages first: the link changes in an open window'(open) {
+    const page = await onOwnStick(open, calm);
+    await toButton(page);
+    await goTo(page, evil);
+    const { presses, body } = await saveCard(page);
+    assert.equal(presses, 2);
+    assert.deepEqual(body, tool(evil, hexCard('suite/card-b.hex')));
+  },
+
+  async 'voltages first: a file from the disk, while the page is scrolled'(open) {
+    const page = await open('', phone);
+    await choose(page, file('mystick.bin', tool(calm, hexCard('suite/card-b.hex'))));
+    await page.evaluate(() => scrollBy(0, document.getElementById('link').getBoundingClientRect().top - 8));
+    await choose(page, file('from-a-forum.ofp.toml', evil));
+    assert.equal((await saveCard(page)).presses, 2);
+  },
+
+  async 'voltages first: a key far away switches a format on'(open) {
+    const page = await onOwnStick(open, 'ofp = "0.1"\nformats = "xmp"\n' + stick(1100) + '\n'.repeat(60) + '[profile.expo]\nvdd_mv = 1500\nvpp_mv = 2100\n');
+    await page.evaluate(() => document.getElementById('sheet').scrollIntoView());
+    await cursor(page, '"xmp');
+    await page.keyboard.type('+expo');
+    await toButton(page);
+    assert.match(await page.textContent('#facts'), /EXPO 1.*1\.50 V/);
+    assert.equal((await saveCard(page)).presses, 2);
+  },
+
+  async 'voltages first: a phone on its side, where the panel covers them'(open) {
+    const page = await onOwnStick(open, crowded, { ...phone, viewport: { width: 844, height: 340 } });
+    await page.evaluate(() => scrollTo(0, 0));
+    await saveCard(page);
+  },
+
+  async 'voltages first: two fingers show only a part of the window'(open) {
+    const two = await onOwnStick(open, evil), fingers = await two.context().newCDPSession(two);
+    await toButton(two);
+    await goTo(two, calm); await goTo(two, evil);
+    await fingers.send('Emulation.setPageScaleFactor', { pageScaleFactor: 2.5 });
+    const part = () => two.evaluate(() => { const v = visualViewport; return [...document.querySelectorAll('#facts .volt')].filter(e => { const r = e.getBoundingClientRect(); return r.left >= v.offsetLeft - 1 && r.right <= v.offsetLeft + v.width + 1 && r.top >= v.offsetTop - 1 && r.bottom <= v.offsetTop + v.height + 1; }).map(e => e.closest('li').className + e.textContent); });
+    const had = new Set(), all = await two.locator('#facts .volt').evaluateAll(v => v.map(e => e.closest('li').className + e.textContent)), lines = await two.locator('#facts li').allTextContents();
+    // What is wider than the glass can't be shown there. The question of the browser names every line, so it counts too.
+    two.removeAllListeners('dialog');
+    two.on('dialog', d => { if (lines.every(l => d.message().includes(l))) all.forEach(v => had.add(v)); d.accept(); });
+    for (let n = 0, done = false; !done; n++) {
+      assert.ok(n < 9, 'nobody is stuck');
+      for (const v of await part()) had.add(v);
+      const saved = two.waitForEvent('download', { timeout: 1000 }).then(() => true, () => false);
+      await two.evaluate(() => document.getElementById('savecard').click());
+      done = await saved;
+    }
+    assert.deepEqual(all.filter(v => !had.has(v)), [], 'every voltage was on the glass, or in the question');
+  },
+
+  async 'voltages first: a screen that is too small for them'(open) {
+    // A page at 400 percent on a small laptop. The browser itself then shows the lines, and nothing can cover that.
+    const page = await onOwnStick(open, crowded, { viewport: { width: 342, height: 164 } }), answers = [false, true], asked = [];
+    page.removeAllListeners('dialog');
+    page.on('dialog', d => { asked.push(d.message()); return answers.shift() ? d.accept() : d.dismiss(); });
+    let saved = 0;
+    page.on('download', () => { saved++; });
+    for (let n = 0; n < 12 && !saved; n++) {
+      const before = asked.length;
+      await page.click('#savecard');
+      await page.waitForTimeout(700);
+      if (asked.length > before && asked.length === 1) assert.equal(saved, 0, 'a no saves nothing');
+    }
+    assert.deepEqual([saved, asked.length], [1, 2]);
+    for (const words of asked) for (const line of await page.locator('#facts li:not(.ask)').allTextContents()) assert.ok(words.includes(line), 'the question names every line');
+  },
+
+  async 'voltages first: Back to the link\'s file'(open) {
+    const page = await open(toHash(evil), phone);
+    await choose(page, file('mystick.bin', tool(calm, hexCard('suite/card-b.hex'))));
+    // The reader sees the lines of their own stick, and presses both buttons where they stand.
+    await page.evaluate(() => { const u = document.getElementById('undo'); scrollBy(0, u.getBoundingClientRect().top - 200); });
+    await page.waitForTimeout(500);
+    await page.click('#undo');
+    assert.equal((await saveCard(page)).presses, 2);
+    // The same way back a second time, now with the file and the card that the page has already drawn once.
+    await page.click('#undo'); await toButton(page); await page.waitForTimeout(500);
+    await page.click('#undo'); await toButton(page);
+    assert.equal(await text(page), evil);
+    assert.equal((await saveCard(page)).presses, 2);
+  },
+
+  async 'voltages first: a change and the way back count as new'(open) {
+    const page = await onOwnStick(open, evil);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.waitForTimeout(500);
+    await toButton(page);
+    await goTo(page, calm);
+    await goTo(page, evil);
+    assert.equal((await saveCard(page)).presses, 2);
+  },
+
+  async 'voltages first: something lies over them'(open) {
+    const page = await onOwnStick(open, evil, { viewport: { width: 1440, height: 810 } });
+    await goTo(page, calm);
+    await page.evaluate(() => { Object.assign(document.body.appendChild(document.createElement('div')).style, { position: 'fixed', inset: 0, background: '#fff', zIndex: 9 }); });
+    await goTo(page, evil);
+    // The page can't bring them to the light. So the browser itself asks, with all lines, and nobody is stuck.
+    page.removeAllListeners('dialog');
+    for (const yes of [false, true]) {
+      let asked = '';
+      page.once('dialog', d => { asked = d.message(); return yes ? d.accept() : d.dismiss(); });
+      const saved = page.waitForEvent('download', { timeout: 1200 }).then(() => true, () => false);
+      await page.evaluate(() => document.getElementById('savecard').click());
+      assert.equal(await saved, yes, 'covered lines count as unseen');
+      assert.match(asked, /XMP 1: 6000 MT\/s, CL 38, VDD 1\.50 V, VDDQ 1\.50 V, VPP 2\.10 V[^]*EXPO 1:.*1\.50 V/);
+    }
+  },
+
+  async 'voltages first: keyboard, screen reader and double click'(open) {
+    const page = await onOwnStick(open, calm);
+    await toButton(page);
+    await goTo(page, evil);
+    await page.focus('#savecard');
+    const described = () => page.evaluate(() => (document.getElementById('savecard').getAttribute('aria-describedby') ?? 'savecard').split(' ').map(i => document.getElementById(i).textContent).join(' '));
+    assert.match(await described(), /VDD 1\.50 V/, 'the button is read out with the voltages');
+    await toButton(page);
+    assert.equal((await saveCard(page, async () => {
+      await page.keyboard.press('Enter');
+      assert.equal(await page.evaluate(() => document.activeElement.id), 'savecard', 'the focus stays');
+      assert.match(await page.textContent('#told'), /1\.50 V|^$/);
+    })).presses, 2);
+    // A double click is one press: it must not ask and save at once.
+    await goTo(page, calm); await toButton(page); await goTo(page, evil); await toButton(page);
+    const early = page.waitForEvent('download', { timeout: 900 }).catch(() => null);
+    await page.dblclick('#savecard');
+    assert.ok(!await early, 'a double click saves nothing');
+    assert.equal((await saveCard(page)).presses, 1);
+  },
+
+  async 'voltages first: one press is enough for lines that were seen'(open) {
+    // On a laptop the lines stand below the button. On a phone the reader has read them, and has scrolled on.
+    for (const viewport of [{ width: 1440, height: 810 }, { width: 1366, height: 657 }, { width: 1024, height: 768 }]) {
+      const page = await onOwnStick(open, evil, { viewport });
+      assert.equal((await saveCard(page)).presses, 1, `${viewport.width} pixels`);
+      await page.context().close();
+    }
+    const page = await onOwnStick(open, evil);
+    await page.evaluate(() => scrollTo(0, 0));
+    await page.waitForTimeout(600);
+    assert.ok((await lines(page)).every(l => l.on));
+    // A new comment changes no byte, so it takes nothing back.
+    await page.evaluate(() => document.getElementById('sheet').scrollIntoView());
+    await cursor(page, 'vpp_mv = 2100');
+    await page.keyboard.type(' # mine');
+    await page.locator('#board h2').first().scrollIntoViewIfNeeded();
+    const [d] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.getElementById('savecard').click())]);
+    assert.deepEqual(readFileSync(await d.path()), tool(evil, hexCard('suite/card-b.hex')));
+  },
+
   async 'the reader\'s own file is never lost'(open, problems) {
     const A = toHash(example.replace('cl = 38', 'cl = 40')), B = toHash(example.replace('cl = 38', 'cl = 42'));
     const own = example.replace('cl = 38', 'cl = 36'), go = (page, h) => page.evaluate(x => { location.hash = x; }, h);
@@ -865,7 +1061,7 @@ const cases = {
     assert.doesNotMatch(await heard('#file'), /somebody else/i);
     assert.match(await heard('#savecard'), /example card/);
     await choose(page, file('own.bin', python(example)));
-    assert.equal(await heard('#savecard'), '', 'an own card can be saved');
+    assert.match(await heard('#savecard'), /^XMP 1: .*VDD 1\.\d\d V/, 'an own card can be saved, and the button is read out with its voltages');
   },
 
   /* ---- sentences ---- */

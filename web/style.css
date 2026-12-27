@@ -104,6 +104,7 @@ h1 { font: 700 2.25rem/1 var(--type); letter-spacing: -.015em; word-spacing: -.2
 #facts .xmp { grid-column: 1; } #facts .expo { grid-column: 2; } #facts .both { grid-column: 1 / -1; }
 #facts .volt { white-space: nowrap; } #facts .higher { font-weight: 700; } #facts p, #facts .higher { color: var(--bright); } /* The line above says it already, except on a phone. */
 #facts b { position: absolute; clip-path: inset(50%); }
+#facts .ask { justify-self: start; width: fit-content; margin: .1rem 0 .25rem; padding: .1rem .6rem .15rem; background: var(--bright); color: var(--dark); font-weight: 600; }
 #grids { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.2rem; padding: .9rem 1.7rem 0 2.6rem; align-items: start; }
 h2 { font: 700 1.5rem/1 var(--type); letter-spacing: -.02em; word-spacing: -.15em; }
 #grids h2 { padding-bottom: .45rem; }
