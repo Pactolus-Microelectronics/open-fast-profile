@@ -1,7 +1,44 @@
 # Open Fast Profile (OFP)
 
-**One small open text file for the fast settings of a DDR5 memory stick. A tool turns it into Intel
-XMP 3.0 and AMD EXPO, and back.**
+**One small text file for the fast settings of a DDR5 memory stick. A tool turns it into the bytes of
+Intel XMP 3.0 and AMD EXPO, and back.**
+
+**Does it work?** For the bytes, yes: on a public dump of a TEAMGROUP stick, our example file gives
+back every byte that the factory wrote, and [you can check that](#check-our-claim). In a computer,
+we don't know: **we haven't started one with a card made this way.** This is version 0.1, a draft
+for comments.
+
+**[Try it in your browser.](https://pactolus-microelectronics.github.io/open-fast-profile/)** Nothing to install.
+
+**Try it on your computer, in one minute.** You need Python 3.9 or newer and
+[these files](https://github.com/Pactolus-Microelectronics/open-fast-profile/archive/refs/heads/main.zip),
+but no memory stick. Unpack them, open a terminal in that folder, and run:
+
+```sh
+python -c "open('card.bin', 'wb').write(bytes.fromhex(open('suite/card-a.hex').read()))"
+python ofp.py write examples/ddr5-6000-cl38.ofp.toml card.bin fast.bin
+python ofp.py read fast.bin fast.ofp.toml
+python suite/run.py -- python ofp.py
+```
+
+On Linux and macOS, write `python3` in place of every `python`, also after `--`.
+
+![The playground: a text file on the left, and the bytes that it becomes in Intel XMP 3.0 and AMD EXPO on the right. The line "cl = 38" is lit, together with its bytes in both formats.](docs/playground.png)
+
+## What these commands do
+
+1. The first one makes a card: a raw file of 1,024 bytes, as a dump of a real stick would be. This one is
+   made up and comes from the test suite.
+2. `write` puts both formats on it. It says nothing when all is well.
+3. `read` turns the new card back into text. Open `fast.ofp.toml`: it holds the numbers of the example.
+4. The last one tests the Python tool and ends with `142 of 142 cases passed`. It takes about half a
+   minute, and longer on a busy computer.
+
+They are the same in Bash, PowerShell and the Windows command prompt. They only change files.
+**They never write to a memory stick**, and you shouldn't write a result to one unless you can restore the
+old card with a programmer.
+
+## The file
 
 ```toml
 ofp = "0.1"
@@ -16,87 +53,124 @@ tras = 78
 vdd_mv = 1250
 ```
 
-These are numbers from the box. For this kit (it has a second profile, see
-[`examples/`](examples/)), they are enough: the tool writes all 320 bytes of the XMP and EXPO area
-exactly as the factory did.
+This is a complete file. What it doesn't say comes from the card or from a rule in
+[`SPEC.md`](SPEC.md). More files are in [`examples/`](examples/): numbers that makers print, not a
+promise that they run on your computer.
 
 ## Why
 
-A memory stick stores its fast settings in two formats. Intel owns one and AMD owns the other, and we
-found no public description of the bytes of either. Open-source projects have to work them out from
-dumps, each one again.
+A memory stick stores its fast settings in two formats. Intel owns XMP and AMD owns EXPO. [AMD calls
+EXPO open and
+royalty-free](https://www.tweaktown.com/news/88198/amd-announces-expo-technology-overclock-your-ddr5-ram-with-zen-4-cpu/index.html),
+but we found no official public description of the bytes of either one. Open-source projects have to
+work them out from dumps, each one again.
 
-Earlier formats asked motherboards to learn something new, and they faded. OFP doesn't ask. It
-compiles into the bytes that motherboards already read.
+OFP is not a third format for motherboards to learn. It becomes the bytes that they already read.
 
 ## What is here
 
 | | |
 | --- | --- |
-| [`SPEC.md`](SPEC.md) | The format, and every byte that it becomes. Version 0.1, a draft |
+| [`SPEC.md`](SPEC.md) | The format, and every byte that it becomes |
 | [`suite/`](suite/) | 142 test cases that any tool can run |
-| [`ofp.py`](ofp.py) | A readable implementation. Python 3.9 or newer, no packages needed. Its first version was written from the specification text alone |
-| [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies, small enough for a microcontroller |
+| [`ofp.py`](ofp.py) | A readable implementation. Python 3.9 or newer, no packages needed |
+| [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies. It builds for a Cortex-M4 |
 | [`tools/difftest.py`](tools/difftest.py) | Compares tools on random files and cards |
 | [`examples/`](examples/) | Files to start from |
 
 The first user is [Keyway](https://github.com/Pactolus-Microelectronics/keyway), a repair tool for
 these cards on an STM32 board.
 
-## Try it
+## Use your own card or tool
+
+A card is a raw dump of 1,024 bytes.
 
 ```sh
-python ofp.py read  my-card.bin my-card.ofp.toml
+python ofp.py read my-card.bin my-card.ofp.toml
 python ofp.py write my-card.ofp.toml my-card.bin new-card.bin
 ```
 
-A card is a raw dump of 1,024 bytes. These tools only change files. **They never write to a memory
-stick**, and you shouldn't write a result to one unless you can restore the old card with a
-programmer.
-
-## Test your own tool
+Your own tool needs the same two commands. It ends with 0 when it is done. When it refuses, it ends
+with 2 and leaves no file.
 
 ```sh
 python suite/run.py -- your-tool
-```
-
-Your tool needs two commands, `write FILE CARD_IN CARD_OUT` and `read CARD_IN FILE_OUT`. It ends with
-0 when it is done, and with another code when it refuses.
-
-If it passes, let it compete with ours on random files and cards:
-
-```sh
 python tools/difftest.py -- python ofp.py -- your-tool
 ```
 
+The second line lets it compete with ours on random files and cards. That takes some minutes.
+
 ## What we tested, and what we didn't
 
-- We read 11 dumps of retail sticks. Eight of them have a fast profile: TEAMGROUP 6000 (three) and
-  8000, GeIL 8000, Corsair 5600, Crucial 5600 and G.Skill 6000. All eight became an OFP file and came
-  back **byte for byte**.
-- That alone proves little, because a file can carry unexplained bytes in `[[unknown]]`. The honest
-  number is how many it needed: **0 to 3 of 320 bytes** per card.
-- The numbers from the box alone give all 320 bytes on both TEAMGROUP products. On the other four
-  products they give 223 to 293 of 320, because those makers chose some finer values themselves.
-- In XMP, the meaning of three header bytes (647 to 649) isn't confirmed.
-- Two implementations, in Rust and in Python, pass all test cases and gave the same answer on 10,000
-  random files and 4,000 random cards, right and damaged ones. Both were made with AI help (Claude). A third one, by a person who
-  has never seen the first two, would be a better proof.
-- **Not tested:** EXPO 1.2, RDIMM, CUDIMM, and a computer that starts with a card made this way.
+**You can repeat this:**
+
+- Both tools, in Rust and in Python, pass all cases of the suite.
+- They gave the same answer on 10,000 random files and 4,000 random cards on 27 December 2026. Most of
+  these are damaged on purpose and must be refused. [Run the comparison yourself](CONTRIBUTING.md#change-the-code);
+  every seed gives other files.
+  One difference is known, and this run can't show it: with a control character in a comment, the
+  Python tool refuses the file and the Rust tool accepts it.
+- One real product, the TEAMGROUP kit [below](#check-our-claim): every byte, without any `[[unknown]]`.
+
+**You can't repeat this, because we have no permission to publish the dumps:**
+
+- Dumps of five more products became an OFP file and came back byte for byte: TEAMGROUP 8000, GeIL
+  8000, Corsair 5600, Crucial 5600 and G.Skill 6000. That alone proves little, because a file can
+  carry unexplained bytes in `[[unknown]]`. The honest number is how many it needed: **0 to 3 of 320
+  bytes** per card.
+- The few numbers of a profile, as in the file above, give all 320 bytes on the TEAMGROUP 8000 too.
+  On the other four products they give 223 to 293 of 320, because those makers chose some finer
+  values themselves.
+
+**Not tested, or not known:**
+
+- A computer that starts with a card made this way.
+- EXPO 1.2, RDIMM and CUDIMM.
+- What three header bytes of XMP (647 to 649) mean. The tools write `01 03 12`, and the playground marks
+  them as unexplained.
+
+### Check our claim
+
+The project [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) published two dumps
+of a TEAMGROUP T-Create Expert DDR5-6000 kit. Get them into this folder:
+
+```
+git clone https://github.com/ubihazard/ddr5-spd-recovery
+```
+
+Then let the example file write the fast settings again, and compare all 1,024 bytes. `write` first
+sets the old settings to zero, so nothing of them can slip through. The last line prints `True`.
+
+```
+python -c "import glob, shutil; shutil.copy(glob.glob('ddr5-spd-recovery/dumps/*/*/*eef6.spd')[0], 'factory.bin')"
+python ofp.py write examples/ddr5-6000-cl38.ofp.toml factory.bin rebuilt.bin
+python -c "print(open('factory.bin', 'rb').read() == open('rebuilt.bin', 'rb').read())"
+```
+
+The maker prints the numbers of the first profile. The second one isn't on its data sheet, so we
+took those numbers from the dump.
+
+## How it was made
+
+Both tools were made with AI help (Claude). Two tools from the same source can share a mistake. A
+third one, by a person who has never seen the first two, would be a better proof.
+
+The byte positions come from open-source projects, above all
+[DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor), and from the dumps. We used no confidential
+document.
 
 ## What is new here, and what isn't
 
-Converting XMP to EXPO isn't new: [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor) and others do
-it, and we learned the byte positions from such projects. To our knowledge, nobody has published a
-vendor-neutral file format for these profiles, together with a written specification and a test suite.
-If you know one, please open an issue. We will link to it here.
+Turning XMP into EXPO isn't new: [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor) does it. On
+27 December 2026 we searched GitHub and the web for a text format for these profiles that belongs to
+no memory or processor maker and comes with a specification and a test suite. We found none. If you
+know one, please open an issue. We will link to it here.
 
 ## Help
 
-The most useful gift is **a dump of a stick that you own**, above all one with EXPO 1.2. Please
-clear the serial number (bytes 517 to 520) first, and say that we may publish it.
-
-Please don't send anything that you know from a confidential specification.
+The most useful gift is **a dump of a stick that you own**, above all one with EXPO 1.2.
+[`CONTRIBUTING.md`](CONTRIBUTING.md) shows which bytes to clear first. Please don't send anything
+that you know from a confidential specification.
 
 ## Licences
 
