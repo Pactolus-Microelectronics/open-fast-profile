@@ -32,10 +32,11 @@ export function toHash(text) {
 
 /** { text }, or { problem } with a sentence, or null if this isn't a link with a file. */
 export function fromHash(hash) {
-  if (!hash.startsWith('#ofp')) return null;
+  // Some programs write a second #, a space or capitals. Then the file is lost, but not the hint that there was one.
+  if (!/^(%[\da-f]{2}|\W)+ofp\d/i.test(hash.slice(0, 20))) return null;
   // The length comes first, before anything looks at the content.
   if (hash.length > LONGEST) return { problem: 'This link is too long to be an OFP file, so the page didn\'t open it.' };
-  if (!hash.startsWith('#ofp1.')) return { problem: 'This link has a form that this page doesn\'t know. It may come from a newer version.' };
+  if (/^#ofp[02-9]/.test(hash)) return { problem: 'This link has a form that this page doesn\'t know. It may come from a newer version.' };
   const damaged = { problem: 'This link is damaged. A part may be missing. Ask for it again, or for the file itself.' };
   const [, sum, body] = /^#ofp1\.([0-9a-f]{8})\.([\w-]*)$/.exec(hash) ?? [];
   if (!sum) return damaged;

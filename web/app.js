@@ -115,7 +115,7 @@ function paintBytes(flash) {
 const LEGEND = [
   [1, 'Worked out from values in the file.'],
   [2, 'Copied from the public part of the card, bytes 0 to 639. A file for other modules should state these values itself.'],
-  [3, 'The file and the card say nothing here, so a rule of the specification fills them.'],
+  [3, 'The file doesn\'t state these bytes. A rule of the specification gives them, or works them out from other values, as with tfaw_ps.'],
   [4, 'The letters by which a motherboard finds each format, and the revision of EXPO, which a file can change.'],
   [6, 'Four checksums of 16 bits. If a block gets damaged, its checksum almost never fits. They don\'t say that the settings are good.'],
   [0, 'These bytes are 0 here. The specification leaves most of them empty. A file can fill the others, for example with cl_list, boost or the finer timings.'],
@@ -193,7 +193,7 @@ function paintState() {
   // The example card isn't a card of any module, so nobody gets it as a file.
   // A description counts for a screen reader even while it is hidden. So each one is there only while it is true.
   $('why').hidden = base !== start.base;
-  $('savecard').setAttribute('aria-describedby', base === start.base ? 'why' : 'facts');
+  $('savecard').setAttribute('aria-describedby', base === start.base ? 'why' : 'volts');
   $('savecard').disabled = !!wrong || base === start.base;
   $('foreign').hidden = !about.foreign;
   area.setAttribute('aria-describedby', about.foreign ? 'foreign hint' : 'hint');
@@ -224,7 +224,9 @@ function paintFacts() {
   const { lines, standard } = good ? onCard(good, ofp.check, base.card) : { lines: [] }, of = `${good?.card} ${JSON.stringify(lines)}`;
   if (of !== facts.of) {
     const list = lines.map(({ side, words, volts, lost }) => make('li', volts.length || lost ? `${side} look` : side, make('span', lost ? 'higher' : '', words), ...volts.flatMap(([volt, higher], i) => [' ', make('span', higher ? 'volt higher' : 'volt', volt + (volts[i + 1] ? ',' : ''))])));
-    $('facts').replaceChildren(...good ? [make('ul', '', ...list)] : [], ...good && !standard ? [] : [make('p', '', standard ?? 'No bytes yet, so there is no voltage to show.')]);
+    const all = make('ul', '', ...list);
+    all.id = 'volts'; // Save card is read out with this list. The box around it has a label, which would be read instead.
+    $('facts').replaceChildren(...good ? [all] : [], ...good && !standard ? [] : [make('p', '', standard ?? 'No bytes yet, so there is no voltage to show.')]);
     facts = { of, unseen: new Set($('facts').querySelectorAll('.look span')) };
   }
   $('facts').querySelector('b')?.remove();
@@ -466,7 +468,7 @@ $('grids').addEventListener('keydown', e => {
   }
 });
 document.addEventListener('selectionchange', () => {
-  if (document.activeElement !== area) return;
+  if (document.activeElement !== area || pasting) return;
   const line = caretLine();
   if (sel.line !== line) select({ line });
 });
@@ -490,9 +492,9 @@ function typed() {
   sel = { line: caretLine() };
   edited();
 }
-// Not in the middle of a letter that takes several keys, as in Chinese or Japanese.
-let composing = false;
-area.addEventListener('input', e => { if (!e.isComposing) typed(); });
+// Not in the middle of a letter that takes several keys, as in Chinese or Japanese, and not in the middle of a paste.
+let composing = false, pasting = false;
+area.addEventListener('input', e => { if (!e.isComposing && !pasting) typed(); });
 area.addEventListener('compositionstart', () => { composing = true; });
 area.addEventListener('compositionend', () => { if (composing) { composing = false; typed(); } });
 /** Another file comes, maybe in the middle of such a letter. What is typed so far counts, and its end must not reach the new file. */
@@ -508,7 +510,12 @@ area.addEventListener('paste', e => {
   const text = e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n'), shown = signs.show(text);
   if (shown === text) return;
   e.preventDefault();
+  if (lineCount(text) > TEXT_LINES) return say('This text has more than 2,000 lines, so it is no OFP file. Nothing has changed.', { bad: true });
+  // The browser reports every line of it, and the page would draw everything each time. Once at the end is enough.
+  pasting = true;
   document.execCommand('insertText', false, shown);
+  pasting = false;
+  typed();
 });
 for (const kind of ['copy', 'cut', 'dragstart']) area.addEventListener(kind, e => {
   const shown = area.value.slice(area.selectionStart, area.selectionEnd), text = signs.read(shown);
@@ -543,6 +550,7 @@ function putAway(where = 'unshift') {
 }
 /** Puts another file, and maybe another card, on the page. Without `good` nothing of the old file stays. */
 function show({ text, base: other = base, good: last = null, about: what = FRESH }) {
+  turn++;
   base = other;
   good = last;
   about = { ...FRESH, ...what };
@@ -582,17 +590,17 @@ $('savecard').onclick = () => {
   look();
   if (facts.unseen.size && !askToLook()) return;
   $('facts').querySelector('.ask')?.remove();
-  const name = base.name.replace(/\.[^.]*$/, '') + (about.foreign ? '-from-link.bin' : '-new.bin');
+  const name = base.full.replace(/\.[^.]*$/, '') + (about.foreign ? '-from-link.bin' : '-new.bin');
   save(name, good.card, 'application/octet-stream');
-  say(`Saved ${name}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.${about.foreign ? ' The settings came with the link, from somebody else.' : ''}`);
+  say(`Saved ${brief(name)}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.${about.foreign ? ' The settings came with the link.' : ''}`);
 };
 $('link').onclick = async () => {
   const hash = toHash(fileText());
-  if (!hash) return say(`This file is too long for a link, which takes up to ${LINK_BYTES / 1024} KB. Save it and send the file.`, { bad: true });
+  if (!hash) return say(`This file is too long for a link, which takes up to ${LINK_BYTES / 1024} KB and 2,000 lines. Save it and send the file.`, { bad: true });
   const address = $('address'), fromCard = good && !wrong ? good.origins.reduce((n, o) => n + (o === 2), 0) : 0;
   address.value = location.href.split('#')[0] + hash;
   address.hidden = false;
-  const own = base !== start.base && fromCard ? ` Your card isn't in it, so ${plural(fromCard, 'byte')} from your card will differ.` : '';
+  const own = base !== start.base && fromCard ? ` Your card isn't in it, so ${plural(fromCard, 'byte')} from your card can differ.` : '';
   try {
     await navigator.clipboard.writeText(address.value);
     say(`Link copied. The whole file is inside it, after the #.${own}`, { link: true });
@@ -609,13 +617,18 @@ $('pick').onchange = async () => { const [file] = $('pick').files; if (file) awa
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', async e => { e.preventDefault(); const file = e.dataTransfer?.files[0]; if (file) await open(file); });
 
+/** Two sticks of one kit often have long names that differ only at the end. So a long name is cut in the middle. */
+const brief = name => { const all = [...name]; return all.length > 40 ? all.slice(0, 19).join('') + '…' + all.slice(-20).join('') : name; };
+/** Reading takes time. If another file comes before the end of it, that one stays. */
+let turn = 0;
 /** A card or an OFP file from the reader's computer. A refusal leaves everything as it was. */
 async function open(file) {
   if (!ofp) return;
-  const full = spelled(file.name), name = full.length > 40 ? full.slice(0, 39) + '…' : full;
+  const mine = ++turn, full = spelled(file.name), name = brief(full);
   if (file.size > TEXT_BYTES) return say(`${name} is too large. A card has exactly 1,024 bytes, and a file has up to 64 KB.`, { bad: true });
   let bytes, text = null;
-  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return say(`The browser couldn't read ${name}.`, { bad: true }); }
+  try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return mine === turn && say(`The browser couldn't read ${name}.`, { bad: true }); }
+  if (mine !== turn) return;
   try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { /* not a text */ }
   if (!bytes.length) return say(`${name} is empty. Nothing has changed.`, { bad: true });
   // A card always holds bytes that are 0, a text never does. So a text of 1,024 bytes stays a text.
@@ -626,7 +639,7 @@ async function open(file) {
     show({ text, about: { mine: true } });
     return say(`Opened ${name}.`);
   }
-  const answer = ofp.read(bytes), own = { card: bytes, name };
+  const answer = ofp.read(bytes), own = { card: bytes, name, full };
   if (answer.ok) {
     putAway();
     show({ text: new TextDecoder().decode(answer.text), base: own, about: { mine: true } });
@@ -670,9 +683,19 @@ function openLink(first) {
 }
 /* ---- start ---- */
 
+/** Says at the top why the page doesn't start. Everything below stays closed, also for a screen reader. */
+function stop(...words) {
+  $('wait').replaceChildren(...words);
+  $('wait').className = 'now';
+  $('live').textContent = $('wait').textContent;
+  say($('wait').textContent, { bad: true, quiet: true });
+}
 // Until the tool is here, nothing can be clicked or typed. An address that changes now is read below, when all is ready.
-$('main').inert = true;
-try {
+if (top !== self) {
+  const out = make('a', '', 'Open the page in a window of its own.');
+  Object.assign(out, { href: location.href, target: '_blank', rel: 'noopener' });
+  stop('This page doesn\'t work inside another website, because that website could cover a voltage. ', out);
+} else try {
   const get = async (name, as) => { const r = await fetch(name); if (!r.ok) throw new Error(`${name}: ${r.status}`); return r[as](); };
   const [wasm, card, text] = await Promise.all([get('ofp.wasm', 'arrayBuffer'), get('card.hex', 'text'), get('example.ofp.toml', 'text')]);
   ofp = await load(wasm);
@@ -685,6 +708,5 @@ try {
   document.documentElement.classList.add('ready');
 } catch (e) {
   console.error(e);
-  say('The page couldn\'t start. Please reload it. It needs a browser with WebAssembly, from 2023 or newer.', { bad: true });
-  $('live').textContent = $('status').textContent; // the rest of the page stays closed, also for a screen reader
+  stop('The page couldn\'t start. Please reload it. It needs a browser with WebAssembly, from 2023 or newer.');
 }

@@ -293,6 +293,7 @@ export function whyNot({ kind, line }, text, index) {
     case 'version': return code.startsWith('ofp') ? 'This page knows only version "0.1".' : 'The file must start with ofp = "0.1". Only comments may stand before it.';
     case 'form': {
       if (/^\[/.test(code)) return `OFP doesn't know this form. A table looks like [[profile]] or [xmp].`;
+      if (code.startsWith('=')) return 'The key is missing. A line looks like cl = 38.';
       if (!code.includes('=')) return 'This line needs a key, an equals sign and a value, like cl = 38.';
       if (/^["']/.test(code)) return 'A key stands without quotes.';
       const value = code.slice(code.indexOf('=') + 1).trim();
@@ -303,7 +304,10 @@ export function whyNot({ kind, line }, text, index) {
       if (/^0\d/.test(value)) return 'A number can\'t start with 0.';
       if (value.startsWith('"')) return 'Text stands between two quotes, and holds only plain letters, digits and signs, without \\.';
       if (value.startsWith('[')) return 'A list holds 1 to 64 whole numbers, like [36, 38, 40].';
-      if (/^\d+$/.test(value)) return 'This number is too large.';
+      if (value.startsWith("'")) return 'Text stands between double quotes, like "0.1".';
+      if (/^(true|false)$/i.test(value)) return 'true and false are written in small letters.';
+      if (/^(\d+|0x[\da-f]+)$/i.test(value)) return 'This number is too large.';
+      if (value === '0x') return 'After 0x come the digits 0 to 9 and A to F, like 0x1F.';
       return 'This isn\'t a whole number, a text in quotes, true, false or a list.';
     }
     case 'name': {
@@ -316,6 +320,7 @@ export function whyNot({ kind, line }, text, index) {
     }
     case 'twice': return key ? `${short(key)} is already there.` : `${short(code)} is already there, and may appear only once${code.startsWith('[profile.') ? ' for each profile' : ''}.`;
     case 'value': {
+      if (key === 'name' && !index.lines[line].value.startsWith('"')) return 'A name stands in quotes, like "MY-KIT".';
       if (key && VALUES[key]) return VALUES[key];
       if (key && KEYS[key]) return index.lines[line].value.startsWith('"') ? `${key} must be a number, without quotes.` : `${key} must be ${range(key)}.`;
       if (key) return 'This must be a text in quotes.';
@@ -344,7 +349,7 @@ export function whyNotCard({ kind }, card, check) {
   if (card.length !== 1024) return `A card has exactly 1,024 bytes. This file has ${big(card.length)}.`;
   if (kind === 'noprofile') return 'This card has no XMP and no EXPO profile.';
   if (kind === 'voltage') return 'This card holds a voltage that OFP doesn\'t allow.';
-  if (card[2] !== 0x12) return 'This isn\'t the card of a DDR5 module: its byte 2 isn\'t 12.';
+  if (card[2] !== 0x12) return 'This isn\'t the card of a DDR5 module: its byte 2 isn\'t hexadecimal 12.';
   const healthy = check(card);
   const bad = ['XMP header', 'XMP profile 1', 'XMP profile 2', 'EXPO'].filter((_, i) => !(healthy >> i & 1));
   // A third XMP profile stands where EXPO would be.

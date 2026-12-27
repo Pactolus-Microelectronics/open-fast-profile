@@ -19,6 +19,13 @@ cp index.html *.css *.js *.svg *.woff dist/
 # The starting card and file come from the suite and the examples, so there is no second copy to forget.
 cp ../suite/card-a.hex dist/card.hex
 cp ../examples/ddr5-6000-cl38.ofp.toml dist/example.ofp.toml
+# 40 bytes of the card come from a public dump under the MIT licence. It wants its text next to every copy.
+if ! grep -q "Permission is hereby granted" ../LICENSES/MIT-ubihazard.txt; then
+  rm -rf dist
+  echo "LICENSES/MIT-ubihazard.txt is missing or incomplete. The page may not be published without it." >&2
+  exit 1
+fi
+cp ../LICENSES/MIT-ubihazard.txt dist/
 # The files become public, so none may name a folder of the person who built them.
 if found=$(grep -raoiE '[/\\](users|home|root)[/\\][[:print:]]{0,60}' dist); then
   rm -rf dist

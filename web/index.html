@@ -15,14 +15,17 @@
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<main id="main">
+<!-- Shown until app.js is ready: at once without JavaScript, and else only if the start takes long or fails. Until then
+     nobody can type below, because it would be lost. -->
+<p id="wait"><noscript>JavaScript is switched off. </noscript>This page hasn't started yet. If this line stays, reload the page. It needs JavaScript, and a browser from 2023 or newer. Without them, <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile">ofp.py</a> does the same on your computer.</p>
+<main id="main" inert>
   <section id="paper" aria-label="The file">
     <header id="title"><h1>Open Fast Profile</h1></header>
     <div id="intro">
-      <p>A memory stick keeps its settings in 1,024 bytes, its <b>card</b>. A <b>dump</b> is a copy of a card. <span class="beside">Left</span><span class="below">Below</span> is one small text file, <span class="beside">right</span><span class="below">and under it</span> the bytes that it becomes for Intel XMP and AMD EXPO.</p>
+      <p>A DDR5 memory stick can run faster than the basic standard, if the computer finds the right settings in its <b>card</b>: 1,024 bytes on the stick. A <b>dump</b> is a copy of a card. <span class="beside">Left</span><span class="below">Below</span> is one small text file, <span class="beside">right</span><span class="below">and under it</span> the bytes that it becomes for Intel XMP and AMD EXPO.</p>
       <p>This is a draft. The example <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile#check-our-claim">gives back every byte that the factory wrote</a> on one real stick, but we haven't started a computer with a card made this way. <b>Start:</b> open a dump of your own stick, or change a number.</p>
     </div>
-    <p id="foreign" hidden>Somebody else wrote this file. Look at it before you use it.</p>
+    <p id="foreign" hidden>This file came with a link. Look at it before you use it.</p>
     <div id="sheet">
       <div id="page">
         <div id="mirror" aria-hidden="true"></div>
@@ -65,7 +68,6 @@
 </main>
 <p id="live" class="unseen" role="alert"></p>
 <p id="told" class="unseen" role="status"></p>
-<noscript><p>This page needs JavaScript. Without it, use ofp.py from the repository: a small program in Python that follows the same specification.</p></noscript>
 
 <footer>
   <section>
@@ -81,7 +83,7 @@
     <p>Every byte follows the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md">specification</a>, version 0.1, a draft. The page runs the same <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/rust">Rust code</a> as the command line tool. It passes every case of the <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/tree/main/suite">test suite</a>.</p>
     <p>Not covered yet: XMP profile 3 and the two user profiles, what EXPO 1.2 added, registered modules (RDIMM), modules with their own clock chip (CUDIMM), and the meaning of <code>boost</code>, of three bytes in the XMP header and of two bits in EXPO. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/SPEC.md#8-what-is-not-covered-yet">Section 8 of the specification</a></p>
   </section>
-  <p id="marks">XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc. This project isn't connected to, or approved by, Intel, AMD or JEDEC. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile">Source code</a>, Apache 2.0.</p>
+  <p id="marks">XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc. This project isn't connected to, or approved by, Intel, AMD or JEDEC. <a href="https://github.com/Pactolus-Microelectronics/open-fast-profile">Source code</a>, Apache 2.0. 40 bytes of the example card come from a public dump, under the <a href="MIT-ubihazard.txt">MIT licence</a>.</p>
 </footer>
 </body>
 </html>

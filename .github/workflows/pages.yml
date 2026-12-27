@@ -1,5 +1,7 @@
 # Builds the playground (web/) and puts it on GitHub Pages.
 # It runs only when a person starts it: Actions, Playground, Run workflow.
+# Before the first run, a person must switch Pages on: Settings, Pages, Build and deployment,
+# Source: GitHub Actions. Without that, the last job fails, and nothing is published.
 name: Playground
 
 on: workflow_dispatch

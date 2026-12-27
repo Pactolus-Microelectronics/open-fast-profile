@@ -42,7 +42,7 @@ const died = [], watch = await edge.newBrowserCDPSession();
 watch.on('Target.targetCrashed', d => died.push(`${d.status}, code ${d.errorCode}`));
 await watch.send('Target.setDiscoverTargets', { discover: true });
 /** Opens windows for one case. Every request and every error of every window is written down. */
-const windows = (problems, contexts) => async (hash = '', options = {}) => {
+const windows = (problems, contexts) => async (hash = '', { early, ...options } = {}) => {
   const context = await edge.newContext({ viewport: { width: 1440, height: 810 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'], ...options });
   contexts.push(context);
   const page = await context.newPage();
@@ -51,6 +51,7 @@ const windows = (problems, contexts) => async (hash = '', options = {}) => {
   page.on('pageerror', e => problems.push(e.message));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
   page.on('dialog', d => { problems.push(`a dialog: ${d.type()} ${d.message()}`); d.dismiss(); });
+  if (early) { await early(page); return page; } // the case opens the page itself, and doesn't wait until it is ready
   await page.goto(site.page + hash);
   await page.waitForSelector('html.ready');
   return page;
@@ -116,6 +117,12 @@ async function onOwnStick(open, linked, options = phone) {
   await page.click('#undo');
   assert.equal(await text(page), linked);
   return page;
+}
+/** What the browser tells a screen reader about an element, besides its name. */
+async function spoken(page, name) {
+  const cdp = await page.context().newCDPSession(page), { nodes } = await cdp.send('Accessibility.getFullAXTree');
+  await cdp.detach();
+  return nodes.find(n => !n.ignored && n.name?.value === name)?.description?.value ?? '';
 }
 const goTo = async (page, t) => { await page.evaluate(h => { location.hash = h; }, toHash(t)); await page.waitForFunction(x => document.getElementById('file').value === x, t); };
 const toButton = page => page.evaluate(() => { const b = document.getElementById('savecard'); scrollBy(0, b.getBoundingClientRect().top - 60); });
@@ -325,7 +332,7 @@ const cases = {
     assert.equal(saved.body.toString(), example);
     await page.click('#link');
     await page.waitForFunction(() => document.getElementById('status').textContent.startsWith('Link copied'));
-    assert.match(await status(page), /Your card isn't in it, so 62 bytes from your card will differ/);
+    assert.match(await status(page), /Your card isn't in it, so 62 bytes from your card can differ/);
   },
 
   async 'a file that is no healthy card changes nothing'(open) {
@@ -829,8 +836,7 @@ const cases = {
     await toButton(page);
     await goTo(page, evil);
     await page.focus('#savecard');
-    const described = () => page.evaluate(() => (document.getElementById('savecard').getAttribute('aria-describedby') ?? 'savecard').split(' ').map(i => document.getElementById(i).textContent).join(' '));
-    assert.match(await described(), /VDD 1\.50 V/, 'the button is read out with the voltages');
+    assert.match(await spoken(page, 'Save card'), /XMP 1.*VDD 1\.50 V.*EXPO 1.*VPP 2\.10 V/, 'the button is read out with the voltages');
     await toButton(page);
     assert.equal((await saveCard(page, async () => {
       await page.keyboard.press('Enter');
@@ -863,6 +869,129 @@ const cases = {
     await page.locator('#board h2').first().scrollIntoViewIfNeeded();
     const [d] = await Promise.all([page.waitForEvent('download'), page.evaluate(() => document.getElementById('savecard').click())]);
     assert.deepEqual(readFileSync(await d.path()), tool(evil, hexCard('suite/card-b.hex')));
+  },
+
+  async 'two sticks of one kit keep their names apart'(open) {
+    const page = await open(), long = 'My new gaming kit, two sticks of 16 GB, dump from slot ', shown = [], card = tool(calm);
+    for (const slot of ['A2', 'B2']) {
+      await choose(page, file(`${long}${slot}.bin`, card));
+      shown.push(await page.textContent('#state'));
+      const { name } = await saveCard(page);
+      assert.equal(name, `${long}${slot}-new.bin`, 'the saved file has the whole name');
+      assert.match(await status(page), new RegExp(`${slot}-new\\.bin`));
+    }
+    assert.match(shown[0], /^Written on My new gaming.*….*A2\.bin$/);
+    assert.match(shown[1], /^Written on My new gaming.*….*B2\.bin$/);
+    // An emoji is two units long, and must not be cut in two.
+    await choose(page, file(`${'😀'.repeat(50)}.bin`, card));
+    assert.doesNotMatch(await page.textContent('#state'), /[\uD800-\uDFFF](?![\uDC00-\uDFFF])(?<![\uD800-\uDBFF][\uDC00-\uDFFF])|�/);
+  },
+
+  async 'the file that was opened last wins, also over a slow one'(open) {
+    const page = await open(), drop = () => page.evaluate(([a, b]) => {
+      const as = (bytes, name) => new File([Uint8Array.from(bytes)], name), slow = as(a, 'first.bin'), read = slow.arrayBuffer.bind(slow);
+      slow.arrayBuffer = async () => { await new Promise(done => setTimeout(done, 600)); return read(); };
+      for (const f of [slow, b && as(b, 'second.bin')]) if (f) { const e = new Event('drop', { cancelable: true }); e.dataTransfer = { files: [f] }; dispatchEvent(e); }
+    }, [[...tool(evil)], [...tool(calm)]]);
+    await drop();
+    await page.waitForFunction(() => /second\.bin/.test(document.getElementById('state').textContent));
+    await page.waitForTimeout(900);
+    assert.equal(await page.textContent('#state'), 'Written on second.bin');
+    await right(page, tool(calm));
+    // The same if the reader has gone on to another file in the meantime.
+    await page.evaluate(b => { const slow = new File([Uint8Array.from(b)], 'late.bin'), read = slow.arrayBuffer.bind(slow); slow.arrayBuffer = async () => { await new Promise(done => setTimeout(done, 600)); return read(); }; const e = new Event('drop', { cancelable: true }); e.dataTransfer = { files: [slow] }; dispatchEvent(e); }, [...tool(evil)]);
+    await page.click('#example');
+    await page.waitForTimeout(900);
+    assert.equal(await text(page), example);
+  },
+
+  async 'the page doesn\'t start inside another website'(open) {
+    // There, a box of the other website could lie over the voltages.
+    const page = await open('', { early: async p => { await p.setContent(`<iframe src="${site.page}${toHash(evil)}" style="width:390px;height:664px"></iframe>`); } });
+    const frame = page.frames()[1] ?? await page.waitForEvent('framenavigated');
+    await frame.waitForSelector('#file', { state: 'attached' });
+    const link = frame.locator(`a[href="${site.page}${toHash(evil)}"]`);
+    await link.waitFor();
+    assert.ok((await link.boundingBox()).y < 150, 'the way out stands at the top');
+    assert.match(await frame.textContent('#wait'), /another website/);
+    await page.waitForTimeout(400);
+    assert.ok(!await frame.evaluate(() => document.documentElement.classList.contains('ready')));
+    assert.ok(await frame.evaluate(() => document.getElementById('main').inert));
+    assert.equal(await frame.inputValue('#file'), '');
+    const [own] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+    await own.waitForSelector('html.ready');
+    assert.equal(await text(own), evil, 'and it opens the same file in a window of its own');
+  },
+
+  async 'a page that can\'t start says so at the top'(open, problems) {
+    const top = async (page, what) => {
+      const says = page.getByText('needs JavaScript').first();
+      await says.waitFor();
+      const box = await says.boundingBox();
+      assert.ok(box.y >= 0 && box.y + box.height < 260 && box.height > 10, `${what}: at y = ${Math.round(box.y)}`);
+      assert.match(await says.innerText(), /ofp\.py/, 'and names another way');
+    };
+    for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 664 }]) {
+      const page = await open('', { viewport, javaScriptEnabled: false, early: async p => { await p.goto(site.page); } });
+      await top(page, 'without JavaScript');
+      assert.match(await page.locator('body').innerText(), /JavaScript is switched off/);
+    }
+    for (const name of ['app.js', 'explain.js']) {
+      const page = await open('', { early: async p => { await p.route(`**/${name}`, r => r.abort()); await p.goto(site.page); } });
+      await top(page, `without ${name}`);
+      assert.ok(await page.evaluate(() => { document.getElementById('file').focus(); return document.activeElement !== document.getElementById('file'); }), 'nobody types into a page that can\'t keep it');
+    }
+    // Slow scripts. Whoever types before they are there must not lose it, so the field is closed until then.
+    const page = await open('', { early: async p => { await p.route('**/app.js', async r => { await new Promise(done => setTimeout(done, 1200)); await r.continue(); }); await p.goto(site.page, { waitUntil: 'commit' }); } });
+    await page.waitForSelector('#file');
+    await page.mouse.click(200, 400); await page.keyboard.type('my own text');
+    assert.equal(await text(page), '');
+    await page.waitForSelector('html.ready');
+    assert.equal(await text(page), example);
+    assert.ok(!await page.getByText('needs JavaScript').first().isVisible(), 'and the sentence is gone');
+    problems.length = 0; // the browser reports the files that this case has just held back
+  },
+
+  async 'a link that a program has changed never opens the example in silence'(open) {
+    const link = toHash(evil);
+    for (const hash of ['#' + link, link.toUpperCase(), link.replace('#ofp1', '#OFP1'), '# ' + link.slice(1), '#%23' + link.slice(1)]) {
+      const page = await open(hash);
+      assert.match(await status(page), /^This link is damaged\..*You see the example instead\.$/, hash.slice(0, 12));
+      assert.equal(await text(page), example);
+      await page.context().close();
+    }
+    const page = await open('#check-our-claim');
+    assert.equal(await status(page), '', 'any other address is no broken link');
+  },
+
+  async 'a long paste with a hidden character doesn\'t freeze the page'(open) {
+    for (const [lines, most] of [[1000, 6000], [1900, 14_000]]) {
+      const page = await open(), long = evil + '# a\n'.repeat(lines) + '# b\u00A0c';
+      await page.evaluate(t => navigator.clipboard.writeText(t), long);
+      await page.evaluate(() => { const a = document.getElementById('file'); a.focus(); a.select(); });
+      const since = Date.now();
+      await page.keyboard.press('Control+V');
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => setTimeout(done))));
+      assert.ok(Date.now() - since < most, `${lines} lines took ${Date.now() - since} ms`);
+      await right(page, tool(evil));
+      assert.equal((await download(page, '#savefile')).body.toString(), long);
+      await page.click('#file'); await page.keyboard.press('Control+Z');
+      assert.equal(await text(page), example, 'one Ctrl+Z takes it back');
+      await page.context().close();
+    }
+    const page = await open(), since = Date.now();
+    await page.evaluate(t => navigator.clipboard.writeText(t), '# a\n'.repeat(9000) + '\u00A0');
+    await page.click('#file'); await page.keyboard.press('Control+V');
+    await page.waitForFunction(() => /more than 2,000 lines/.test(document.getElementById('status').textContent));
+    assert.ok(Date.now() - since < 5000, 'far too many lines are refused at once');
+    assert.equal(await text(page), example);
+  },
+
+  async 'the licence of the card\'s bytes comes with the page'(open) {
+    const page = await open(), link = page.locator('footer a[href="MIT-ubihazard.txt"]');
+    assert.match(await link.locator('..').innerText(), /40 bytes of the example card.*MIT licence/s);
+    const text = await page.evaluate(async () => (await fetch('MIT-ubihazard.txt')).text());
+    assert.equal(text, readFileSync(join(root, 'LICENSES/MIT-ubihazard.txt'), 'utf8'));
   },
 
   async 'the reader\'s own file is never lost'(open, problems) {
@@ -967,7 +1096,7 @@ const cases = {
     const saved = await download(page, '#savecard');
     assert.deepEqual(saved.body, python(linked, other));
     assert.equal(saved.name, 'stick-from-link.bin', 'the name says whose settings these are');
-    assert.match(await status(page), /settings.*somebody else/);
+    assert.match(await status(page), /The settings came with the link\.$/);
     await back(page, 'Back to my file', /^Your file is back/);
     assert.ok(await page.isHidden('#foreign'));
     assert.equal((await download(page, '#savecard')).name, 'stick-new.bin');
@@ -1078,17 +1207,17 @@ const cases = {
 
   async 'the warning about a stranger\'s file stays until another file is there'(open) {
     const page = await open(toHash(example)), warned = () => page.isVisible('#foreign');
-    assert.match(await page.textContent('#foreign'), /somebody else wrote/i);
+    assert.match(await page.textContent('#foreign'), /^This file came with a link\. Look at it before you use it\.$/); // it can be the reader's own link
     // A description counts for a screen reader even while it is hidden, so it may only be there while it is true.
-    const heard = async s => { const ids = (await page.getAttribute(s, 'aria-describedby') ?? '').split(' ').filter(Boolean); return (await Promise.all(ids.map(id => page.textContent('#' + id)))).join(' '); };
-    assert.match(await heard('#file'), /somebody else/i);
+    const heard = s => spoken(page, { '#file': 'OFP file', '#savecard': 'Save card' }[s]);
+    assert.match(await heard('#file'), /came with a link/);
     await page.click('#more'); assert.ok(await warned(), 'after an edit');
     await page.click('#savefile'); assert.ok(await warned(), 'after a save');
     await page.click('#link'); assert.ok(await warned(), 'after Copy link');
     await page.click('#example'); assert.ok(!await warned());
     await page.click('#undo'); assert.ok(await warned(), 'it comes back with the file');
     await choose(page, file('mine.toml', example)); assert.ok(!await warned());
-    assert.doesNotMatch(await heard('#file'), /somebody else/i);
+    assert.doesNotMatch(await heard('#file'), /came with a link/);
     assert.match(await heard('#savecard'), /example card/);
     await choose(page, file('own.bin', python(example)));
     assert.match(await heard('#savecard'), /^XMP 1: .*VDD 1\.\d\d V/, 'an own card can be saved, and the button is read out with its voltages');
@@ -1107,7 +1236,7 @@ const cases = {
   async 'sentence: the first screen says what this is, and how far it is'(open) {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }, { width: 1366, height: 657 }, { width: 1440, height: 810 }]) {
       const page = await open('', { viewport }), words = (await page.innerText('#intro')).replace(/\s+/g, ' '), box = await page.locator('#intro').boundingBox(), panel = await page.locator('#readout').boundingBox();
-      for (const part of [/1,024 bytes/, /its card/, /dump is a copy/, viewport.width < 760 ? /Below is one small text file, and under it the bytes/ : /Left is one small text file, right the bytes/, /draft/, /every byte that the factory wrote/, /one real stick/, /haven't started a computer with a card made this way/]) assert.match(words, part, `${viewport.width} pixels`);
+      for (const part of [/^A DDR5 memory stick can run faster/, /right settings/, /1,024 bytes/, /its card/, /dump is a copy/, viewport.width < 760 ? /Below is one small text file, and under it the bytes/ : /Left is one small text file, right the bytes/, /draft/, /every byte that the factory wrote/, /one real stick/, /haven't started a computer with a card made this way/]) assert.match(words, part, `${viewport.width} pixels`);
       assert.ok(box.y >= 0 && box.y + box.height <= (viewport.width < 760 ? panel.y : viewport.height), `on the first screen of ${viewport.width} pixels`);
       // And the places are true: the file and the board really stand where the sentence says.
       const [file, board] = [await page.locator('#sheet').boundingBox(), await page.locator('#xmp').boundingBox()];
@@ -1298,8 +1427,8 @@ const cases = {
 };
 
 const start = Date.now(), only = RegExp(process.argv[2] ?? ''), chosen = Object.entries(cases).filter(([n]) => only.test(n));
-// Four cases at a time. Two run alone after them: one measures time, and one needs the clipboard for itself.
-const alone = ([n]) => /never freezes|copy and paste/.test(n), waiting = chosen.filter(c => !alone(c));
+// Four cases at a time. Three run alone after them: two measure time, and two need the clipboard for themselves.
+const alone = ([n]) => /freeze|copy and paste/.test(n), waiting = chosen.filter(c => !alone(c));
 let failed = 0, done = 0;
 async function worker() {
   for (let next; (next = waiting.shift());) {

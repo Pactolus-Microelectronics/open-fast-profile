@@ -10,10 +10,11 @@
    4. The line above the board, "XMP 1: 6000 MT/s, CL 38, VDD 1.25 V", is read from the bytes.
       Here it is built once more from the file, and both must be the same.
    5. The files in attacks.mjs hide a voltage from these lines. Each must get the lines that stand there.
-   6. A byte that [[unknown]] writes gets the name of its place in SPEC.md. */
+   6. A byte that [[unknown]] writes gets the name of its place in SPEC.md.
+   7. A refused line gets a sentence that is true for this line, and not only for most of its kind. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from '../ofp.js';
-import { aboutByte, onCard } from '../explain.js';
+import { aboutByte, onCard, whyNot, whyNotCard } from '../explain.js';
 import { FIELD_AT, Index } from '../fields.js';
 import { attacks, count } from './attacks.mjs';
 
@@ -153,5 +154,19 @@ for (let b = 640; b < 960; b++) {
   if (!open && FIELD_AT[b - 640].key && !a.text.includes(FIELD_AT[b - 640].key)) fail(`byte ${b} from [[unknown]]: no word about ${FIELD_AT[b - 640].key} in: ${a.text}`);
   carried++;
 }
-console.log(`320 names and places, ${numbers} numbers, ${copies} copied bytes, ${carried} bytes from [[unknown]], ${lines} lines about a profile, ${bad} wrong sentences`);
+/* ---- 7. ---- */
+const refused = {
+  '= 3': /key is missing/, 'cl =': /value is missing/, 'cl = 0x1FFFFFFFFF': /too large/, 'cl = 99999999999': /too large/, 'cl = 0x': /0 to 9 and A to F/,
+  'name = 5': /in quotes/, 'name = [1]': /in quotes/, 'name = "ABCDEFGHIJKLMNOPQ"': /up to 16 characters/, "name = 'KIT'": /double quotes/, 'fine = True': /small letters/,
+  'cl = "38"': /without quotes/, 'cl = 37': /even number/, 'vdd_mv = 1.25': /whole numbers/, 'cl = 38 39': /isn't a whole number/, 'cl : 38': /equals sign/,
+};
+for (const [line, want] of Object.entries(refused)) {
+  const text = `ofp = "0.1"\n[[profile]]\n${line}\nspeed = 6000\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100\n`, answer = ofp.write(new TextEncoder().encode(text), base);
+  const said = answer.ok ? 'nothing, the line is accepted' : whyNot(answer, text, new Index(text));
+  if (!want.test(said)) fail(`the line ${line} gets: ${said}`);
+}
+const old = base.slice(); old[2] = 0x0C; seal(old); // DDR4
+if (!/hexadecimal 12/.test(whyNotCard({ kind: 'card' }, old, ofp.check))) fail(whyNotCard({ kind: 'card' }, old, ofp.check));
+
+console.log(`320 names and places, ${numbers} numbers, ${copies} copied bytes, ${carried} bytes from [[unknown]], ${lines} lines about a profile, ${Object.keys(refused).length} refused lines, ${bad} wrong sentences`);
 process.exit(bad ? 1 : 0);

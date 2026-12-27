@@ -9,6 +9,11 @@ bash web/build.sh                                  # makes web/dist
 python -m http.server 8000 --directory web/dist    # then open http://localhost:8000
 ```
 
+## Putting it on the web
+
+A person does this, and no program. Once, before the first time: on GitHub, open Settings, Pages, Build and
+deployment, and choose Source: **GitHub Actions**. Then, for every new version: Actions, Playground, Run workflow.
+
 ## Tests
 
 ```
@@ -49,4 +54,10 @@ board, such as `XMP 1: 6000 MT/s, CL 38, VDD 1.25 V`, are read from the bytes an
 at every place where a profile can stand, also if the card says that none is there, and they count the bytes
 that `[[unknown]]` writes. `test/attacks.mjs` holds files that try to hide a voltage from them.
 
-The files in `web/dist` become public. `build.sh` therefore stops if one of them names a folder of your computer.
+**Save card** writes only after these lines were on the screen, for exactly the bytes that it writes. If one was
+not, the page scrolls to it and says so, and the next press saves. On a screen that is too small for a line,
+the browser asks, and its question holds all lines. The page doesn't start inside another website, because
+that website could cover the lines.
+
+The files in `web/dist` become public. `build.sh` therefore stops if one of them names a folder of your computer,
+or if the licence of the 40 bytes that the example card shares with a public dump is missing.
