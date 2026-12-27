@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""Runs every shell command of the README exactly as it stands there, so that the README stays true.
+"""Runs every shell command of the README exactly as it stands there, so that the README stays true,
+and gives every file in examples/ to both tools.
 
   python tools/readme.py rust/target/release/ofp
 
@@ -46,13 +47,21 @@ def main():
             print(done.stdout.decode("utf-8", "replace"), flush=True)
             if done.returncode:
                 sys.exit(f"a command of the README failed with code {done.returncode}")
+        for example in sorted((repo / "examples").glob("*.toml")):
+            cards = []
+            for command in ([sys.executable, "ofp.py"], [tool]):
+                subprocess.run([*command, "write", example, "my-card.bin", "example.bin"], cwd=repo, check=True)
+                cards.append((repo / "example.bin").read_bytes())
+            if cards[0] != cards[1]:
+                sys.exit(f"the two tools don't agree on examples/{example.name}")
         if "new-card.bin" in readme and (repo / "new-card.bin").read_bytes() != card:
             sys.exit("the card that went into a file and back isn't the same")
     # The README says how many cases the suite has. A lost case or an old number shows up here.
-    real, said = set(re.findall(r"of (\d+) cases passed", printed)), set(re.findall(r"(\d+) test cases", readme))
+    real = set(re.findall(r"of (\d+) cases passed", printed))
+    said = {a or b for a, b in re.findall(r"(\d+) test cases|of (\d+) cases passed", readme)}
     if said != real:
         sys.exit(f"the README says {sorted(said)} test cases, the suite has {sorted(real)}")
-    print(f"{len(blocks)} blocks of commands ran, and the README has the right number of cases")
+    print(f"{len(blocks)} blocks of commands ran, the examples work, and the README has the right number of cases")
 
 
 if __name__ == "__main__":
