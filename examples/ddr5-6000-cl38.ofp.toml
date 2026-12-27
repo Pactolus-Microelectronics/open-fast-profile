@@ -1,7 +1,4 @@
-# TEAMGROUP T-Create Expert DDR5-6000 CL38-38-38-78, 1.25 V (CTCED532G6000HC38ADC01).
-# The maker prints the numbers of the first profile. Those of the second one come from a public dump:
-# https://github.com/ubihazard/ddr5-spd-recovery
-# Written on that dump, this file gives every byte that the factory wrote.
+# TEAMGROUP T-Create Expert DDR5-6000 kit
 ofp = "0.1"
 
 [[profile]]
@@ -22,6 +19,8 @@ trp = 40
 tras = 84
 vdd_mv = 1200
 
+# CTCED532G6000HC38ADC01. The maker prints the numbers of the first profile only. Those of the second
+# one come from a public dump. Written on that dump, this file gives every byte that the factory wrote.
 [evidence]
 kind = "label"
 source = "https://github.com/ubihazard/ddr5-spd-recovery"
