@@ -101,7 +101,7 @@ header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p 
 /* What the bytes say, in the two columns of the formats. */
 #facts { padding: .3rem 1.7rem 0 2.6rem; font-size: clamp(.87rem, 1.02vw, 1.05rem); line-height: 1.38; font-variant-numeric: tabular-nums; }
 #facts ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; column-gap: 3.2rem; }
-#facts li { grid-column: 1; } #facts .right { grid-column: 2; }
+#facts li { grid-column: 1; } #facts .right { grid-column: 2; } #facts .whole { grid-column: 1 / -1; } #facts .whole span { white-space: normal; }
 #facts span { white-space: nowrap; } #facts .higher { font-weight: 700; } #facts p, #facts .higher { color: var(--bright); } /* The line above says it already, except on a phone. */
 #facts b { position: absolute; clip-path: inset(50%); }
 #grids { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.2rem; padding: .9rem 1.7rem 0 2.6rem; align-items: start; }
@@ -140,6 +140,8 @@ h2 { font: 700 1.5rem/1 var(--type); letter-spacing: -.02em; word-spacing: -.15e
 #big { font: 700 1.6rem/1.1 var(--type); letter-spacing: -.05em; display: flex; align-items: center; gap: .7rem; align-self: start; }
 #big .cell { width: 2.9rem; height: 2.3rem; font-size: 1.35rem; letter-spacing: 0; cursor: default; flex: none; }
 .main { font: 400 1.5rem/1.2 var(--type); letter-spacing: -.03em; overflow-wrap: anywhere; } .main b { font-weight: 700; margin-right: .5rem; }
+/* Accents of a stranger can be stacked very high. They end where their line ends. */
+#words p:not(.more), .go, #note, #status { overflow-y: clip; }
 #words p + p { margin-top: .3rem; } .where { color: var(--silk2); }
 .more { display: flex; flex-wrap: wrap; gap: .4rem; } .more:empty { display: none; }
 .go { border: 1.5px solid var(--silk2); background: none; min-height: 2rem; padding: 0 .6rem; font: 400 1.15rem/1.2 var(--type); letter-spacing: -.02em; text-align: left; overflow-wrap: anywhere; } .go:hover { background: var(--mask); }

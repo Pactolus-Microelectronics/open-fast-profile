@@ -6,8 +6,9 @@
      node web/test/browser.mjs "link|own" only the cases with "link" or "own" in their name
      JOBS=2 node web/test/browser.mjs     two windows at a time and not four, for a busy computer
 
-   It uses Edge or Chrome from this computer. ofp.py, the other implementation, says
-   which bytes are right, so the page is never compared with itself. */
+   It uses Edge or Chrome from this computer. ofp.py, the other implementation, says which
+   bytes are right. Only files with a control character in a comment are compared with the
+   page's own WebAssembly, because ofp.py refuses them; see `tool` below. */
 import { execFileSync } from 'node:child_process';
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -410,7 +411,8 @@ const cases = {
 
   async 'a voltage out of sight is still shown, and it comes from the bytes'(open) {
     const hidden = 'ofp = "0.1"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100\n' + '\n'.repeat(300) + '[profile.xmp]\nvdd_mv = 0x5DC # 1100 mV\n[profile.expo]\nvdd_mv = 1500\n';
-    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 810 }, { width: 1366, height: 657 }, { width: 1024, height: 768 }]) {
+    // 390 by 664 is what a phone of 390 by 844 leaves between the bars of its browser.
+    for (const viewport of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { width: 1440, height: 810 }, { width: 1366, height: 657 }, { width: 1024, height: 768 }]) {
       const page = await open(toHash(hidden), { viewport }), box = await page.locator('#facts').boundingBox(), panel = await page.locator('#readout').boundingBox();
       assert.ok(box.y + box.height <= panel.y, `not under the panel at ${viewport.width} pixels`);
       assert.ok(box.y >= 0 && box.y + box.height <= viewport.height && box.x >= 0 && box.x + box.width <= viewport.width, `on the first screen of ${viewport.width} pixels`);
@@ -424,7 +426,7 @@ const cases = {
     }
     // The most lines: two profiles in both formats, and only the last voltages are high.
     const second = hidden.replace('vdd_mv = 0x5DC # 1100 mV', 'vdd_mv = 1100').replace('[profile.expo]\nvdd_mv = 1500', '[[profile]]\nspeed = 12600\ncl = 40\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1500\nvpp_mv = 2100\nvmc_mv = 1500');
-    for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 657 }]) {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 390, height: 664 }, { width: 1366, height: 657 }]) {
       const page = await open(toHash(second), { viewport }), [box, panel] = [await page.locator('#facts').boundingBox(), await page.locator('#readout').boundingBox()];
       assert.ok(box.y + box.height <= Math.min(viewport.height, panel.y), `not under the panel at ${viewport.width} pixels`);
       assert.deepEqual(await page.locator('#facts li').allTextContents(), ['XMP 1: 6000 MT/s, CL 38, VDD 1.10 V, VDDQ 1.10 V', 'XMP 2: 12600 MT/s, CL 40, VDD 1.50 V, VDDQ 1.50 V, VPP 2.10 V, VMC 1.50 V', 'EXPO 1: 6000 MT/s, CL 38, VDD 1.10 V, VDDQ 1.10 V', 'EXPO 2: 12600 MT/s, CL 40, VDD 1.50 V, VDDQ 1.50 V, VPP 2.10 V']);
@@ -439,6 +441,30 @@ const cases = {
     assert.match(await page.textContent('#facts'), /VPP 1\.80 V/, 'the pump voltage has another standard');
     await page.fill('#file', example.replace('cl = 38', 'cl = 37'));
     assert.match(await page.textContent('#facts'), /^Old bytes/, 'the line belongs to the old bytes, and says so');
+  },
+
+  async 'a voltage in XMP profile 3 isn\'t passed over in silence'(open) {
+    // OFP has no words for this profile, but [[unknown]] can write it: 2.55 V at 833 and 834.
+    const page = await open(toHash('ofp = "0.1"\nformats = "xmp"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100\n[[unknown]]\nat = 643\nbytes = [5]\n[[unknown]]\nat = 832\nbytes = [0x30, 0x3F, 0x3F, 0, 0x22, 0x4D, 1]\n'), { viewport: { width: 390, height: 664 } });
+    assert.match(await page.textContent('#facts'), /Bytes 832 to 959.*XMP profile 3/);
+    const [box, panel] = [await page.locator('#facts').boundingBox(), await page.locator('#readout').boundingBox()];
+    assert.ok(box.y + box.height <= panel.y && box.x + box.width <= 390);
+    await page.fill('#file', example.replace('ofp = "0.1"', 'ofp = "0.1"\nformats = "xmp"'));
+    assert.doesNotMatch(await page.textContent('#facts'), /832/, 'nothing to say about empty bytes');
+  },
+
+  async 'stacked accents stay inside the panel and the message'(open) {
+    // The same page twice, once with 60 accents on one letter. Outside of the line itself, no point may differ.
+    for (const line of ['cl = 38 # a', 'cl = 38 a']) {
+      const shots = [];
+      for (const accents of ['', '\u0301'.repeat(60)]) {
+        const page = await open(toHash(example.replace('cl = 38', line + accents)), { viewport: { width: 1366, height: 657 }, reducedMotion: 'reduce' }), panel = await page.locator('#readout').boundingBox();
+        await page.waitForTimeout(300);
+        shots.push(await page.screenshot({ clip: { x: panel.x, y: 0, width: panel.width, height: panel.y } }));
+        for (const s of ['#words .main', '#note']) assert.equal(await page.locator(s).evaluate(e => getComputedStyle(e).overflowY), 'clip');
+      }
+      assert.ok(shots[0].equals(shots[1]), `the board looks the same behind ${line}`);
+    }
   },
 
   async 'hidden characters are shown, and no line draws over another one'(open) {
@@ -610,12 +636,19 @@ const cases = {
   async 'the warning about a stranger\'s file stays until another file is there'(open) {
     const page = await open(toHash(example)), warned = () => page.isVisible('#foreign');
     assert.match(await page.textContent('#foreign'), /somebody else wrote/i);
+    // A description counts for a screen reader even while it is hidden, so it may only be there while it is true.
+    const heard = async s => { const ids = (await page.getAttribute(s, 'aria-describedby') ?? '').split(' ').filter(Boolean); return (await Promise.all(ids.map(id => page.textContent('#' + id)))).join(' '); };
+    assert.match(await heard('#file'), /somebody else/i);
     await page.click('#more'); assert.ok(await warned(), 'after an edit');
     await page.click('#savefile'); assert.ok(await warned(), 'after a save');
     await page.click('#link'); assert.ok(await warned(), 'after Copy link');
     await page.click('#example'); assert.ok(!await warned());
     await page.click('#undo'); assert.ok(await warned(), 'it comes back with the file');
     await choose(page, file('mine.toml', example)); assert.ok(!await warned());
+    assert.doesNotMatch(await heard('#file'), /somebody else/i);
+    assert.match(await heard('#savecard'), /example card/);
+    await choose(page, file('own.bin', python(example)));
+    assert.equal(await heard('#savecard'), '', 'an own card can be saved');
   },
 
   /* ---- sentences ---- */

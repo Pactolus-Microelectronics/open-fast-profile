@@ -51,10 +51,10 @@ let rows = [];
 function layRows() {
   const style = getComputedStyle($('main')), wide = parseInt(style.getPropertyValue('--cols'));
   // On a phone the buttons stand above the file. They really move, so the Tab key follows the eye.
-  const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('facts').nextElementSibling === $('sheet');
+  const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('tools').nextElementSibling === $('sheet');
   if (phone !== above) {
     $('sheet')[phone ? 'before' : 'after']($('tools'));
-    if (phone) { $('link').after($('savecard'), $('why')); $('tools').after($('facts')); } else { $('top').append($('why'), $('savecard')); $('top').after($('facts')); }
+    if (phone) { $('link').after($('savecard'), $('why')); $('foreign').after($('facts')); } else { $('top').append($('why'), $('savecard')); $('top').after($('facts')); }
   }
   if (rows.wide === wide) return;
   const focused = document.activeElement;
@@ -182,15 +182,18 @@ function paintState() {
     : good ? [make('b', '', 'Old bytes'), ` They belong to the last file that was right.${at && at + ' to renew them.'}`]
       : [make('b', '', 'No bytes yet'), at ? `${at}, and both formats appear.` : '']);
   // The example card isn't a card of any module, so nobody gets it as a file.
+  // A description counts for a screen reader even while it is hidden. So each one is there only while it is true.
   $('why').hidden = base !== start.base;
+  if (base === start.base) $('savecard').setAttribute('aria-describedby', 'why'); else $('savecard').removeAttribute('aria-describedby');
   $('savecard').disabled = !!wrong || base === start.base;
   $('foreign').hidden = !about.foreign;
+  area.setAttribute('aria-describedby', about.foreign ? 'foreign hint' : 'hint');
   $('undo').hidden = !shelf.length;
   $('undo').textContent = about.mine ? 'My other file' : 'Back to my file';
   // A long file can hide a value far below. These lines come from the bytes, so nothing can hide there.
   const { lines, standard } = good ? onCard(good.card) : { lines: [] };
   $('facts').hidden = !lines.length;
-  $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...lines.map(line => make('li', line[0][0].startsWith('EXPO') ? 'right' : '', ...line.flatMap(([words, higher], i) => [i ? ' ' : '', make('span', higher ? 'higher' : '', words + (line[i + 1] ? ',' : ''))])))), ...standard ? [make('p', '', standard)] : []);
+  $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...lines.map(line => make('li', line.length === 1 ? 'whole' : line[0][0].startsWith('EXPO') ? 'right' : '', ...line.flatMap(([words, higher], i) => [i ? ' ' : '', make('span', higher ? 'higher' : '', words + (line[i + 1] ? ',' : ''))])))), ...standard ? [make('p', '', standard)] : []);
   for (const b of keys) {
     const n = good ? good.origins.reduce((sum, o) => sum + (o == b.dataset.o), 0) : 0;
     b.lastElementChild.textContent = n;

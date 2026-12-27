@@ -101,8 +101,9 @@ export function aboutByte(byte, { index, card, origins }) {
 export function onCard(card) {
   const lines = [], volt = (key, b, usual) => [`${key} ${(millivolts(b) / 1000).toFixed(2)} V`, millivolts(b) > usual];
   let high = false, pump = false;
+  const starts = (at, letters) => [...letters].every((c, i) => card[at + i] === c.charCodeAt());
   for (const [format, name, at, letters] of [['xmp', 'XMP', 640, '\x0C\x4A\x30'], ['expo', 'EXPO', 832, 'EXPO']]) {
-    if ([...letters].some((c, i) => card[at + i] !== c.charCodeAt())) continue;
+    if (!starts(at, letters)) continue;
     for (const n of [0, 1]) {
       const raw = key => { const f = FIELD_AT.find(g => g.kind === 'value' && g.key === key && g.profile === n && g.format === format); return f && stored(card, f); };
       const tick = raw('tck_ps'), [vdd, vddq, vpp, vmc] = ['vdd_mv', 'vddq_mv', 'vpp_mv', 'vmc_mv'].map(raw);
@@ -117,6 +118,8 @@ export function onCard(card) {
       pump ||= millivolts(vpp) > 1800;
     }
   }
+  // [[unknown]] can write a third XMP profile, with any voltage, where EXPO would be. OFP has no words for it.
+  if (!starts(832, 'EXPO') && card.subarray(832, 960).some(Boolean)) lines.push([['Bytes 832 to 959 aren\'t EXPO and aren\'t empty. They may be XMP profile 3 with its own voltage, which OFP can\'t describe.', true]]);
   const standard = [high && '1.10 V', pump && 'VPP 1.80 V'].filter(Boolean).join(', ');
   return { lines, standard: standard && `Standard DDR5: ${standard}` };
 }
