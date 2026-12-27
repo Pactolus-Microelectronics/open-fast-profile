@@ -94,7 +94,7 @@ python suite/run.py -- rust/target/release/ofp
 python tools/difftest.py -- python ofp.py -- rust/target/release/ofp
 ```
 
-Both runs of the suite must end with `153 of 153 cases passed`, or more if you added some. The last line
+Both runs of the suite must end with `251 of 251 cases passed`, or more if you added some. The last line
 compares both tools on random files and cards. For other ones, write `--seed 7` before the
 first `--`.
 

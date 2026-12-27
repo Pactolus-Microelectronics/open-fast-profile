@@ -1,0 +1,31 @@
+ofp = "0.1"
+formats = "xmp+expo"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+vddq_mv = 1400
+vpp_mv = 1800
+
+[profile.xmp]
+fine = false
+vmc_mv = 1100
+cl_list = [32]
+command_rate = 2
+boost = 0
+skip = false
+
+[profile.expo]
+fine = true
+skip = false
+
+[xmp]
+pad = 32
+
+[expo]
+revision = "1.0"

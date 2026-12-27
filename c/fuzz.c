@@ -472,7 +472,7 @@ int main(int argc, char **argv)
         return 1;
     }
     count = strtoul(argv[1], NULL, 10);
-    state = (uint64_t)strtoul(argv[2], NULL, 10) * 2654435769u + 1;
+    state = (uint64_t)strtoull(argv[2], NULL, 10) * 2654435769u + 1;
     if (crc16((const uint8_t *)"123456789", 9) != 0x31C3)
         fail("crc16", 0);
     for (int i = 3; i < argc; i++) {
