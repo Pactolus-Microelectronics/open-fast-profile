@@ -10,6 +10,9 @@
  * still gives the bytes of the card without it. What build() can't reproduce at all is a byte that no
  * key describes, so it goes into [[unknown]]. This way the reader can't forget a byte.
  *
+ * Short of time? Read the two tables in 1 and 2, then resolve() in 5, build() in 6 and describe()
+ * in 8. The rest is a strict text reader (7) and a printer (9).
+ *
  * Contents: 1 the keys, 2 where the values are stored, 3 the settings, 4 bytes and checksums,
  * 5 the rules for missing keys, 6 building the bytes, 7 reading the text, 8 describing a card,
  * 9 printing the text, 10 the public functions.
@@ -450,10 +453,11 @@ static enum ofp_result build(const struct settings_file *file, const uint8_t *ca
                 return result;
             put_profile(area + IN_AREA(layout->profile[n]), format, &settings, card);
             if (format == FORMAT_XMP) {
-                header[3] |= n == 0 ? 1 : 2;
+                header[3] = (uint8_t)(header[3] + (n == 0 ? 1 : 2));
             } else {
-                header[5] |= n == 0 ? 0x03 : 0x30;
-                header[6] |= settings.value[FINE] == 0 ? 0 : n == 0 ? 1 : 16;
+                header[5] = (uint8_t)(header[5] + (n == 0 ? 0x03 : 0x30));
+                if (settings.value[FINE] != 0)
+                    header[6] = (uint8_t)(header[6] + (n == 0 ? 1 : 16));
             }
         }
         if (!any)
