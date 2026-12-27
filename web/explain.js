@@ -53,36 +53,36 @@ const latencies = (b, i) => [...Array(8).keys()].filter(bit => b >> bit & 1).map
 export function aboutByte(byte, { index, card, origins }) {
   const f = FIELD_AT[byte - AREA], origin = origins[byte - AREA], at = byte - f.at, lines = index.linesOf(byte);
   const out = { title: `Byte ${byte}`, where: place(byte, f), hex: hex(card[byte]), origin, lines, value: '', text: '', twin: null };
-  if (index.carried(byte)) return { ...out, value: 'unexplained', text: 'The file carries this byte in [[unknown]]. Nobody has explained it in public, so nobody can say what it does.' };
+  if (index.carried(byte)) return { ...out, value: 'Unexplained', text: 'The file carries this byte in [[unknown]]. Nobody has explained it in public, so nobody can say what it does.' };
   const here = index.asks(f.format), written = here && (f.profile === undefined || f.profile > 1 || index.written(f.profile, f.format));
   const off = !here ? `This file doesn't ask for ${f.block.format}, so the byte stays 0.` : `Profile ${f.profile + 1} isn't written in ${f.block.format}, so the byte stays 0.`;
   const half = f.len === 2 ? (at ? 'High byte of ' : 'Low byte of ') : '';
   if (!written && f.kind !== 'empty' && f.kind !== 'name') return { ...out, value: f.key ?? '', text: f.kind === 'checksum' ? 'Checksum of a block that isn\'t used. For zeros it is 0.' : off };
   switch (f.kind) {
-    case 'empty': return { ...out, value: 'not used', text: 'The specification leaves this byte empty. It is always 0.' };
+    case 'empty': return { ...out, value: 'Unused', text: 'The specification leaves this byte empty. It is always 0.' };
     case 'letters': return { ...out, value: f.format === 'xmp' ? '0C 4A 30' : `EXPO, letter “${'EXPO'[at]}”`, text: f.format === 'xmp' ? 'These three bytes say that XMP 3.0 starts here.' : 'These four letters say that EXPO starts here.' };
-    case 'unconfirmed': return { ...out, value: 'unexplained', text: 'Nobody has explained this byte in public. The specification writes 01 03 12 here, and says that other values exist.' };
-    case 'checksum': return { ...out, value: 'checksum', text: `CRC-16 of bytes ${f.block.at} to ${f.at - 1}, low byte first. It is calculated last, so any change in this block changes it too.` };
-    case 'profiles': return { ...out, value: 'which profiles', text: `Says that this format holds profile ${and([0, 1].filter(n => index.written(n, f.format)).map(n => n + 1))}.` };
+    case 'unconfirmed': return { ...out, value: 'Unexplained', text: 'Nobody has explained this byte in public. The specification writes 01 03 12 here, and says that other values exist.' };
+    case 'checksum': return { ...out, value: 'Checksum', text: `CRC-16 of bytes ${f.block.at} to ${f.at - 1}, low byte first. It is calculated last, so any change in this block changes it too.` };
+    case 'profiles': return { ...out, value: 'Which profiles', text: `Says that this format holds profile ${and([0, 1].filter(n => index.written(n, f.format)).map(n => n + 1))}.` };
     case 'fineflags': {
       const with8 = [0, 1].filter(n => index.written(n, 'expo') && index.fine(n, 'expo')).map(n => n + 1);
-      return { ...out, value: 'finer timings', text: with8.length ? `Says that the eight finer timings are there for profile ${and(with8)}.` : 'Says that no profile has the eight finer timings.' };
+      return { ...out, value: 'Finer timings', text: with8.length ? `Says that the eight finer timings are there for profile ${and(with8)}.` : 'Says that no profile has the eight finer timings.' };
     }
-    case 'revision': return { ...out, value: `revision ${card[byte] >> 4}.${card[byte] & 15}`, text: index.revision ? 'The revision of EXPO that the file asks for.' : 'The revision of EXPO. It is 1.0 when the file says nothing.' };
+    case 'revision': return { ...out, value: `Revision ${card[byte] >> 4}.${card[byte] & 15}`, text: index.revision ? 'The revision of EXPO that the file asks for.' : 'The revision of EXPO. It is 1.0 when the file says nothing.' };
     case 'pmic': return { ...out, value: 'pmic', text: index.pmic ? 'Maker of the power chip, from the file.' : `Maker of the power chip, copied from byte ${198 + at} of the card.` };
     case 'name': {
       const letter = card[byte] >= 32 && card[byte] < 127 ? String.fromCharCode(card[byte]) : '';
-      if (!here) return { ...out, value: 'name', text: off };
-      if (origin === 1) return { ...out, value: `name, letter “${letter}”`, text: `Letter ${at + 1} of 16 in the name of profile ${f.profile + 1}. EXPO has no place for a name.` };
-      return { ...out, value: 'name', text: `${f.profile === 2 ? 'The name of a third profile, which this format of file doesn\'t have.' : `The rest of the name of profile ${f.profile + 1}.`} It is filled with ${card[byte] ? 'spaces' : 'zeros'}.` };
+      if (!here) return { ...out, value: 'Name', text: off };
+      if (origin === 1) return { ...out, value: `Name, letter “${letter}”`, text: `Letter ${at + 1} of 16 in the name of profile ${f.profile + 1}. EXPO has no place for a name.` };
+      return { ...out, value: 'Name', text: `${f.profile === 2 ? 'The name of a third profile, which this format of file doesn\'t have.' : `The rest of the name of profile ${f.profile + 1}.`} It is filled with ${card[byte] ? 'spaces' : 'zeros'}.` };
     }
     case 'latencies': {
       const list = latencies(card[byte], at), all = [0, 1, 2, 3, 4].flatMap(i => latencies(card[f.at + i], i));
       return { ...out, value: 'cl_list', text: `One bit for each CAS latency that the profile supports: ${and(all)}. This byte covers ${20 + 16 * at} to ${34 + 16 * at}${list.length ? ` and holds ${and(list)}` : ', and none of them is on'}.` };
     }
     case 'copy': return index.fine(f.profile, f.format)
-      ? { ...out, value: `goes with ${f.key}`, text: `Copied from byte ${f.copy} of the card. XMP keeps it behind ${f.key}.` }
-      : { ...out, value: 'finer timings', text: 'The eight finer timings aren\'t written here, so the byte stays 0. “fine = true” in [profile.xmp] turns them on.' };
+      ? { ...out, value: `Goes with ${f.key}`, text: `Copied from byte ${f.copy} of the card. XMP keeps it behind ${f.key}.` }
+      : { ...out, value: 'Finer timings', text: 'The eight finer timings aren\'t written here, so the byte stays 0. “fine = true” in [profile.xmp] turns them on.' };
   }
   // What is left is a value of a profile.
   const k = KEYS[f.key], raw = stored(card, f), how = working(index, card, f);
@@ -116,14 +116,22 @@ const LINES = Object.assign(Object.create(null), {
   '[evidence]': 'Says where the numbers come from.',
 });
 
-/** One line of an accepted file: what it means. */
-export function aboutLine(line, index, raw) {
+/** The field in which the number of a line ends up, for lines that count in ticks or MT/s. */
+const HOME = { speed: 'tck_ps', cl: 'taa_ps', trcd: 'trcd_ps', trp: 'trp_ps', tras: 'tras_ps' };
+
+/** One line of an accepted file: what it means, and what the formats store. `fields` are the fields that it reaches. */
+export function aboutLine(line, { index, card }, raw, fields) {
   const here = index.lines[line];
   if (!here) return raw.trim() ? 'A comment. It never changes a byte.' : 'An empty line.';
   if (here.table === '[evidence]' && here.key) return (here.key === 'kind' ? LINES.kind : 'A note about where the numbers come from.') + ' It never changes a byte.';
   if (!here.key) return LINES[here.table] ?? '';
   const k = KEYS[here.key];
-  if (k && !k.flag) return `${capital(k.title)}. Allowed is ${range(here.key)}.`;
+  if (k && !k.flag) {
+    const homes = fields.filter(f => f.kind === 'value' && f.key === (HOME[here.key] ?? here.key));
+    const values = [...new Set(homes.map(f => human(f.key, stored(card, f))))], formats = [...new Set(homes.map(f => f.block.format))];
+    const what = HOME[here.key] === 'tck_ps' ? 'one tick' : 'it';
+    return `${capital(k.title)}.${values.length === 1 ? ` ${formats.length === 2 ? 'XMP and EXPO both store' : `${formats[0]} stores`} ${what} as ${values[0]}.` : ''}`;
+  }
   return LINES[here.key] ?? '';
 }
 

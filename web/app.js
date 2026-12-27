@@ -39,7 +39,10 @@ const cells = Array.from({ length: 320 }, (_, i) => {
 });
 let rows = [];
 function layRows() {
-  const wide = parseInt(getComputedStyle($('main')).getPropertyValue('--cols'));
+  const style = getComputedStyle($('main')), wide = parseInt(style.getPropertyValue('--cols'));
+  // On a phone the buttons stand above the file. They really move, so the Tab key follows the eye.
+  const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('tools').nextElementSibling === $('sheet');
+  if (phone !== above) $('sheet')[phone ? 'before' : 'after']($('tools'));
   if (rows.wide === wide) return;
   const focused = document.activeElement;
   rows = Object.assign([], { wide });
@@ -203,6 +206,7 @@ function paintSelection(changed) {
 }
 
 function readout(bytes) {
+  $('readout').dataset.kind = sel.line ? 'line' : 'byte';
   const big = $('big'), words = $('words'), go = (text, f) => { const b = make('button', 'go', text); b.type = 'button'; b.onclick = f; return b; };
   if (sel.byte && good) {
     const a = aboutByte(sel.byte, good), pad = make('span', 'cell', a.hex);
@@ -213,7 +217,7 @@ function readout(bytes) {
     if (a.twin) more.append(go(a.twin.same ? `Same value in ${a.twin.format}, byte ${a.twin.at}` : `Another value in ${a.twin.format}, byte ${a.twin.at}`, () => toByte(a.twin.at)));
     words.replaceChildren(
       make('p', 'main', make('b', '', a.value), a.number ? ` ${a.number}` : ''),
-      make('p', '', `${a.text} `, make('span', 'where', `${ORIGIN_NAMES[a.origin]}. ${a.where}.`)), more);
+      make('p', '', `${a.text} `, make('span', 'where', `${ORIGIN_NAMES[a.origin] === a.value ? '' : `${ORIGIN_NAMES[a.origin]}. `}${a.where}.`)), more);
   } else if (sel.origin !== undefined) {
     const pad = make('span', 'cell', sel.origin === 5 ? '?' : '');
     pad.dataset.o = sel.origin;
@@ -225,7 +229,7 @@ function readout(bytes) {
     big.replaceChildren(make('span', '', `Line ${sel.line}`));
     if (wrong) {
       const same = wrong.line === sel.line || !wrong.line;
-      words.replaceChildren(make('p', 'main', make('b', '', same ? lineText(sel.line) || 'This line' : `Line ${wrong.line} needs a fix`)), make('p', '', wrong.message));
+      words.replaceChildren(make('p', 'main', make('b', '', same ? lineText(sel.line) || 'This line' : `Line ${wrong.line} needs a fix`)), make('p', '', wrong.message, good ? make('span', 'where', ' Both formats still show the last file that was right.') : ''));
       return;
     }
     const fields = [...new Set(bytes.map(b => FIELD_AT[b - AREA]))], more = make('p', 'more'), count = f => fields.filter(x => x.format === f).length;
@@ -234,7 +238,7 @@ function readout(bytes) {
       const mine = bytes.filter(b => FIELD_AT[b - AREA] === f);
       more.append(go(`${f.block.format} ${mine.length > 1 ? `${mine[0]}–${mine.at(-1)}` : mine[0]}: ${mine.slice(0, 4).map(b => hex(good.card[b])).join(' ')}${mine.length > 4 ? ' …' : ''}`, () => toByte(mine[0])));
     }
-    const said = aboutLine(sel.line, now, lineText(sel.line));
+    const said = aboutLine(sel.line, good, lineText(sel.line), fields);
     if (!fields.length && now.lines[sel.line]?.key in KEYS) more.append('It changes no byte in this file, because something more exact wins.');
     words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || 'Empty line')), make('p', '', said), more);
   }
@@ -289,8 +293,8 @@ function placeNote() {
   note.textContent = wrong.message;
   // Beside the line if there is room, so that it covers no other line; if not, below it.
   const page = $('page').getBoundingClientRect(), right = i => { const t = mirror.children[i]?.firstElementChild; return t ? t.getBoundingClientRect().right - page.left : 0; };
-  const left = Math.max(right(wrong.line - 1), right(wrong.line), right(wrong.line + 1)) + 22, room = page.width - left - (sel.line === wrong.line && !$('nudge').hidden ? $('nudge').offsetWidth + 14 : 4);
-  const beside = room > 150 && el.offsetHeight < 40;
+  const left = Math.max(right(wrong.line - 1), right(wrong.line), right(wrong.line + 1)) + 22, end = sel.line === wrong.line && !$('nudge').hidden ? $('nudge').offsetLeft - 8 : page.width - 4, room = end - left;
+  const beside = room > 120 && el.offsetHeight < 40;
   note.classList.toggle('below', !beside);
   note.style.left = beside ? `${left}px` : '';
   note.style.maxWidth = beside ? `${room}px` : '';
@@ -311,7 +315,9 @@ function draw(pulse = false) {
     draw.pulse = false;
   });
 }
-new ResizeObserver(() => { const before = rows.wide; layRows(); if (before !== rows.wide && ofp) paintBytes(false); placeNudge(); placeNote(); draw(); }).observe($('main'));
+const layout = new ResizeObserver(() => { const before = rows.wide; layRows(); if (before !== rows.wide && ofp) paintBytes(false); placeNudge(); placeNote(); draw(); });
+layout.observe($('main'));
+layout.observe($('sheet'));
 $('sheet').addEventListener('scroll', () => draw(), { passive: true });
 document.fonts.ready.then(() => { placeNote(); draw(); });
 
@@ -360,8 +366,12 @@ function edited() {
   if (location.hash.startsWith('#ofp')) history.replaceState(null, '', location.pathname + location.search);
   $('undo').hidden = true;
   $('address').hidden = true;
+  const top = $('sheet').getBoundingClientRect().top;
   say('');
+  // On a phone the message stands above the file. Its end must not move the line under the finger.
+  scrollBy(0, $('sheet').getBoundingClientRect().top - top);
   update(true);
+  if (!still.matches) for (const b of $('words').querySelectorAll('.go')) b.animate([{ background: '#ffd673', color: '#0b201b' }, {}], { duration: 500, easing: 'ease-out' });
 }
 area.addEventListener('input', () => { sel = { line: caretLine() }; edited(); });
 

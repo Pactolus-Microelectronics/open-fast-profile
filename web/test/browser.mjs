@@ -97,6 +97,7 @@ const cases = {
     await cursor(page, 'trp = ');
     await page.waitForFunction(() => document.querySelector('.ln.on')?.dataset.n === '9');
     assert.deepEqual(await lit(), [721, 722, 725, 726, 852, 853, 856, 857], 'trp gives trp_ps and trc_ps, in both formats');
+    assert.match(await page.textContent('#words'), /Time to close a row\. XMP and EXPO both store it as 12,654 ps = 12\.654 ns\./);
     await page.click('.cell[data-at="850"]');
     assert.deepEqual(await lit(), [850, 851]);
     assert.equal(await page.getAttribute('.ln.on', 'data-n'), '8');
@@ -131,6 +132,7 @@ const cases = {
     assert.ok(note.x + note.width <= paper.width, 'and inside the paper');
     assert.deepEqual(await bytes(page), before);
     assert.match(await page.textContent('#state'), /^Old bytes.*Fix line 7/);
+    assert.match(await page.textContent('#readout'), /still show the last file that was right/, 'a phone shows this panel, and not the board');
     assert.ok(await page.isDisabled('#savecard'));
     assert.equal(await page.getAttribute('#file', 'aria-invalid'), 'true');
     await page.waitForFunction(() => document.getElementById('live').textContent.startsWith('Line 7: cl must be'));
@@ -344,6 +346,12 @@ const cases = {
       await page.context().close();
     }
     const page = await open('', phone(390));
+    // The first screen already shows both formats, and they change under the finger.
+    const seen = async () => { const b = await page.locator('#readout').boundingBox(); assert.ok(b.y > 300 && b.y + b.height <= 845, 'the panel is on the screen'); return page.locator('#words .go').allTextContents(); };
+    assert.deepEqual((await seen()).slice(1), ['XMP 717–718: 6E 31', 'EXPO 848–849: 6E 31']);
+    await page.tap('#more');
+    assert.deepEqual((await seen()).slice(1), ['XMP 717–718: 08 34', 'EXPO 848–849: 08 34']);
+    assert.ok((await page.locator('#link').boundingBox()).y < 400, 'Copy link is on the first screen too');
     await page.tap('.cell[data-at="848"]');
     assert.match(await page.textContent('#readout'), /Byte 848.*taa_ps/s);
     assert.ok((await page.locator('.cell[data-at="848"]').boundingBox()).width >= 24, 'large enough for a finger');

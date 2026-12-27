@@ -30,8 +30,8 @@
   /* How the bytes are laid out. app.js and traces.js read --cols and --mode. */
   --mode: wide;
   --cols: 16;
-  /* Twelve rows, and 23 rem for everything else on the board, fill the window. */
-  --row: clamp(1.72rem, (100svh - 23.4rem) / 12, 3.3rem);
+  /* Twelve rows, and 24 rem for everything else on the board, fill the window. */
+  --row: clamp(1.72rem, (100svh - 24.2rem) / 12, 3.3rem);
   --gutter: calc(var(--row) * .25);
   --cell: calc(var(--row) - var(--gutter));
 }
@@ -44,18 +44,18 @@ button { cursor: pointer; }
 /* Buttons are cut at 45 degrees where the browser can do it, and square elsewhere. */
 @supports (corner-shape: bevel) { button, #state b, #note { border-radius: .45rem; corner-shape: bevel; } }
 [hidden] { display: none !important; }
-:focus-visible { outline: 3px solid light-dark(#0b57d0, #a8c7fa); outline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--trace); outline-offset: 2px; }
 #board :focus-visible { outline-color: #fff; }
 .unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-#main { position: relative; display: grid; grid-template-columns: clamp(24rem, 30vw, 34rem) minmax(0, 1fr); min-height: 100vh; min-height: 100svh; }
+#main { position: relative; display: grid; grid-template-columns: clamp(25.6rem, 30vw, 34rem) minmax(0, 1fr); min-height: 100vh; min-height: 100svh; }
 #silk, #net { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#net { z-index: 3; }
+#silk { z-index: 2; } #net { z-index: 3; }
 
 /* ---- the paper ---- */
 #paper { display: grid; grid-template-rows: auto minmax(12rem, 1fr) auto auto; min-width: 0; padding: 1.3rem 0 1rem; }
 header, #tools, #safe { padding-inline: 1.5rem; }
-h1 { font: 700 2.25rem/1 var(--type); letter-spacing: -.035em; word-spacing: -.2em; }
+h1 { font: 700 2.25rem/1 var(--type); letter-spacing: -.015em; word-spacing: -.24em; }
 header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; }
 #sheet { margin-top: 1rem; overflow: auto; min-height: 0; contain: size; border-block: 1px solid var(--rule); }
 #page { position: relative; padding-block: .5rem; min-height: 100%; }
@@ -69,7 +69,7 @@ header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; }
 .ln.on::before { color: var(--ink); font-weight: 700; }
 .ln.wrong::before { content: "!" attr(data-n); background: var(--bad); color: #fff; font-weight: 700; padding-right: .3rem; }
 .plain #file { position: static; height: 60vh; overflow: auto; color: var(--ink); }
-#nudge { position: absolute; right: .9rem; z-index: 2; display: flex; gap: .3rem; height: calc(1.06rem * 1.62); align-items: center; }
+#nudge { position: absolute; right: 1.2rem; z-index: 2; display: flex; gap: .3rem; height: calc(1.06rem * 1.62); align-items: center; }
 #nudge button { width: 2rem; height: 1.55rem; padding: 0; border: 0; background: var(--trace); color: var(--paper); font: 700 1.05rem/1 var(--type); position: relative; }
 #nudge button::after { content: ""; position: absolute; inset: -.5rem -.15rem; }
 #note { position: absolute; z-index: 2; left: 3.6rem; right: auto; max-width: calc(100% - 4.6rem); background: var(--bad); color: #fff; padding: .2rem .6rem .28rem; font-size: .93rem; line-height: 1.35; pointer-events: none; }
@@ -127,7 +127,7 @@ h2 { font: 700 1.5rem/1 var(--type); letter-spacing: -.02em; word-spacing: -.15e
 .main { font: 400 1.5rem/1.2 var(--type); letter-spacing: -.03em; overflow-wrap: anywhere; } .main b { font-weight: 700; margin-right: .5rem; }
 #words p + p { margin-top: .3rem; } .where { color: var(--silk2); }
 .more { display: flex; flex-wrap: wrap; gap: .4rem; } .more:empty { display: none; }
-.go { border: 1.5px solid var(--silk2); background: none; min-height: 2rem; padding: 0 .6rem; font: 400 1.06rem/1.2 var(--type); letter-spacing: -.02em; text-align: left; overflow-wrap: anywhere; } .go:hover { background: var(--mask); }
+.go { border: 1.5px solid var(--silk2); background: none; min-height: 2rem; padding: 0 .6rem; font: 400 1.15rem/1.2 var(--type); letter-spacing: -.02em; text-align: left; overflow-wrap: anywhere; } .go:hover { background: var(--mask); }
 
 /* ---- old bytes ---- */
 .old .cell::before { filter: grayscale(.85) brightness(.8); }
@@ -152,26 +152,34 @@ a { color: inherit; text-underline-offset: .18em; }
   :root { --mode: stack; --row: 2.1rem; }
   #grids { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
   .cell { font-size: clamp(.8rem, 1.5vw, 1.1rem); }
+  h1 { font-size: 2.05rem; }
+  #readout { grid-template-columns: auto minmax(0, 1fr); }
   footer { grid-template-columns: minmax(0, 1fr); }
 }
 /* A phone: the paper above the board. */
 @media (max-width: 760px) {
   :root { --mode: phone; --cols: 12; --row: 2.3rem; }
   html { font-size: 16px; }
-  #main { grid-template-columns: minmax(0, 1fr); }
-  #paper { grid-template-rows: auto auto auto auto; }
+  /* The board's box goes away, so that the panel with the explanation can stay at the
+     bottom of the screen all the way, also while the reader is still at the file. */
+  #main { display: block; }
+  #board { display: contents; }
+  #top, #grids, #legend { background-color: var(--mask); }
+  #top { padding-top: .7rem; }
+  #paper { display: block; }
   header, #tools, #safe { padding-inline: 1rem; }
   h1 { font-size: 2.1rem; }
-  #sheet { contain: none; overflow: visible; }
+  #sheet { contain: none; overflow: visible; margin-top: .8rem; }
   .ln, #file { padding-left: 2.3rem; padding-right: 5.6rem; } .ln::before { width: 1.8rem; }
   #mirror, #file { font-size: 16px; }
   #nudge { right: 1.5rem; } #nudge button { width: 2.1rem; }
-  #tools { gap: .4rem; } #tools button { padding: 0 .68rem; }
+  #tools { gap: .4rem; padding-top: .8rem; } #said:not(:has(#status:empty)) { padding-top: .2rem; }
+  #tools button { min-height: 2.75rem; } #tools button { padding: 0 .68rem; }
   #note { left: 2.4rem; max-width: calc(100% - 3.4rem); }
   #top, #legend { padding-inline: .9rem 1.5rem; } #grids { padding: 1rem 1.7rem 0 .95rem; }
   .cell { font-size: .88rem; }
   #readout { grid-template-columns: minmax(0, 1fr); gap: .3rem; padding: .7rem .95rem .8rem; min-height: 0; border-top: 1.5px solid var(--silk2); }
-  #big { font-size: 1.1rem; } #big .cell { width: 2.2rem; height: 1.7rem; font-size: 1.05rem; } .main { font-size: 1.1rem; } .go { font-size: .82rem; padding: 0 .45rem; }
+  [data-kind=line] #big { display: none; } #big { font-size: 1.1rem; } #big .cell { width: 2.2rem; height: 1.7rem; font-size: 1.05rem; } .main { font-size: 1.1rem; } .go { font-size: .85rem; padding: 0 .4rem; }
   footer { padding: 1.6rem 1rem; }
 }
 @media (forced-colors: active) {

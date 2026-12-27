@@ -34,7 +34,7 @@ export function drawSilk(svg, { main }) {
 export function drawNet(svg, { main, board, sheet, nudge, mirror, cells, rows }, { lines, changed }, still) {
   const m = main.getBoundingClientRect(), box = e => { const r = e.getBoundingClientRect(); return { l: r.left - m.left, r: r.right - m.left, t: r.top - m.top, b: r.bottom - m.top }; };
   svg.setAttribute('viewBox', `0 0 ${m.width} ${m.height}`);
-  const mode = getComputedStyle(main).getPropertyValue('--mode').trim(), seam = box(board), view = box(sheet), grids = box(main.querySelector('#grids'));
+  const mode = getComputedStyle(main).getPropertyValue('--mode').trim(), seam = box(board.querySelector('#top')), view = box(sheet), grids = box(main.querySelector('#grids'));
   const grid = { xmp: box(main.querySelector('#xmp .grid')), expo: box(main.querySelector('#expo .grid')) };
   const lane = mode === 'phone' ? (grid.xmp.r + m.width) / 2 : (seam.l + grid.xmp.l - 7) / 2, second = mode === 'wide' ? (grid.xmp.r + grid.expo.l) / 2 : lane;
 
