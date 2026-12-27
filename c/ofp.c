@@ -9,9 +9,9 @@
  * The reader also calls build(). Every byte that comes out differently from the card is a byte that
  * no key describes, so it goes into [[unknown]]. This way the reader can't forget a byte.
  *
- * Contents: 1 the keys, 2 the settings, 3 bytes and checksums, 4 the rules for missing keys,
- * 5 building the bytes, 6 reading the text, 7 describing a card, 8 printing the text, 9 the two
- * public functions.
+ * Contents: 1 the keys, 2 where the values are stored, 3 the settings, 4 bytes and checksums,
+ * 5 the rules for missing keys, 6 building the bytes, 7 reading the text, 8 describing a card,
+ * 9 printing the text, 10 the public functions.
  */
 #include "ofp.h"
 
@@ -24,9 +24,7 @@
 #define IN_AREA(position) ((position) - AREA)
 
 #define XMP_HEADER 640u
-#define XMP_PROFILE(n) (704u + 64u * (n))
 #define EXPO_BLOCK 832u
-#define EXPO_PROFILE(n) (EXPO_BLOCK + 10u + 40u * (n))
 
 #define NAME_SIZE 16u
 #define LIST_MAX 64u    /* section 3: a list has 1 to 64 numbers */
@@ -42,9 +40,8 @@ static const char *const headers[TABLE_COUNT] = {
 };
 
 /*
- * The settings of a profile come first. Their order matters twice:
- * - a rule for a missing key only uses keys that stand before it, so one pass is enough;
- * - NINE and FINER are in the order in which EXPO stores them.
+ * The settings of a profile come first. A rule for a missing key only uses keys that stand before it
+ * here, so one pass in this order works them all out.
  */
 enum key {
     SPEED, CL, TRCD, TRP, TRAS, VDD, /* the required ones */
@@ -52,7 +49,7 @@ enum key {
     TAA_PS, TRCD_PS, TRP_PS, TRAS_PS, TRC_PS, TWR_PS, TRFC1_NS, TRFC2_NS, TRFCSB_NS,
     FINE,
     TRRD_L_PS, TCCD_L_PS, TCCD_L_WR_PS, TCCD_L_WR2_PS, TFAW_PS, TCCD_L_WTR_PS, TCCD_S_WTR_PS,
-    TRTP_PS,
+    TRTP_PS, /* the eight finer timings */
     CL_LIST, COMMAND_RATE, BOOST, SKIP,
     SETTING_COUNT,
     /* the keys that aren't settings of a profile */
@@ -61,17 +58,14 @@ enum key {
     KEY_COUNT
 };
 
-#define LAST_REQUIRED VDD
-#define NINE TAA_PS     /* the nine timings that both formats store in the same order */
-#define NINE_COUNT 9u
-#define FINER TRRD_L_PS /* the eight finer timings */
-#define FINER_COUNT 8u
+static bool is_required(enum key key) { return key <= VDD; }
+static bool is_finer(enum key key) { return key >= TRRD_L_PS && key <= TRTP_PS; }
 
 enum kind { NUMBER, TRUTH, TEXT, LIST };
 
 /* Where a key may stand: one bit for each table. */
 #define IN(table) (1u << (table))
-#define ANY_PROFILE (IN(PROFILE) | IN(PROFILE_XMP) | IN(PROFILE_EXPO))
+#define BOTH (IN(PROFILE) | IN(PROFILE_XMP) | IN(PROFILE_EXPO))
 #define XMP_ONLY (IN(PROFILE) | IN(PROFILE_XMP))
 
 struct key_rule {
@@ -79,63 +73,119 @@ struct key_rule {
     uint8_t tables;
     uint8_t kind;
     uint16_t min, max, step; /* for a number, and for each number of a list */
+    uint8_t card_at;         /* "from the card, byte ...", or 0 */
 };
+
+#define TICKS(name) { name, BOTH, NUMBER, 1, 999, 1, 0 }
+#define TIMING(name, card_at) { name, BOTH, NUMBER, 1, 65535, 1, card_at }
+#define MILLIVOLT(name, tables, min, max) { name, tables, NUMBER, min, max, 50, 0 }
+#define FREE_TEXT(name, table) { name, IN(table), TEXT, 0, 0, 1, 0 }
 
 static const struct key_rule key_rules[KEY_COUNT] = {
-    [SPEED] = { "speed", ANY_PROFILE, NUMBER, 3200, 12800, 1 },
-    [CL] = { "cl", ANY_PROFILE, NUMBER, 20, 98, 2 },
-    [TRCD] = { "trcd", ANY_PROFILE, NUMBER, 1, 999, 1 },
-    [TRP] = { "trp", ANY_PROFILE, NUMBER, 1, 999, 1 },
-    [TRAS] = { "tras", ANY_PROFILE, NUMBER, 1, 999, 1 },
-    [VDD] = { "vdd_mv", ANY_PROFILE, NUMBER, 1000, 1500, 50 },
-    [VDDQ] = { "vddq_mv", ANY_PROFILE, NUMBER, 1000, 1500, 50 },
-    [VPP] = { "vpp_mv", ANY_PROFILE, NUMBER, 1500, 2100, 50 },
-    [VMC] = { "vmc_mv", XMP_ONLY, NUMBER, 1000, 1500, 50 },
-    [TCK_PS] = { "tck_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TAA_PS] = { "taa_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRCD_PS] = { "trcd_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRP_PS] = { "trp_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRAS_PS] = { "tras_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRC_PS] = { "trc_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TWR_PS] = { "twr_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRFC1_NS] = { "trfc1_ns", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRFC2_NS] = { "trfc2_ns", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRFCSB_NS] = { "trfcsb_ns", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [FINE] = { "fine", ANY_PROFILE, TRUTH, 0, 1, 1 },
-    [TRRD_L_PS] = { "trrd_l_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TCCD_L_PS] = { "tccd_l_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TCCD_L_WR_PS] = { "tccd_l_wr_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TCCD_L_WR2_PS] = { "tccd_l_wr2_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TFAW_PS] = { "tfaw_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TCCD_L_WTR_PS] = { "tccd_l_wtr_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TCCD_S_WTR_PS] = { "tccd_s_wtr_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [TRTP_PS] = { "trtp_ps", ANY_PROFILE, NUMBER, 1, 65535, 1 },
-    [CL_LIST] = { "cl_list", XMP_ONLY, LIST, 20, 98, 2 },
-    [COMMAND_RATE] = { "command_rate", XMP_ONLY, NUMBER, 0, 3, 1 },
-    [BOOST] = { "boost", XMP_ONLY, NUMBER, 0, 255, 1 },
-    [SKIP] = { "skip", IN(PROFILE_XMP) | IN(PROFILE_EXPO), TRUTH, 0, 1, 1 },
-    [NAME] = { "name", IN(PROFILE), TEXT, 0, 0, 1 },
-    [VERSION] = { "ofp", IN(TOP), TEXT, 0, 0, 1 },
-    [FORMATS] = { "formats", IN(TOP), TEXT, 0, 0, 1 },
-    [PMIC] = { "pmic", IN(XMP), LIST, 0, 255, 1 },
-    [PAD] = { "pad", IN(XMP), NUMBER, 0, 32, 32 },
-    [REVISION] = { "revision", IN(EXPO), TEXT, 0, 0, 1 },
-    [AT] = { "at", IN(UNKNOWN), NUMBER, 640, 959, 1 },
-    [BYTES] = { "bytes", IN(UNKNOWN), LIST, 0, 255, 1 },
-    [KIND] = { "kind", IN(EVIDENCE), TEXT, 0, 0, 1 },
-    [BY] = { "by", IN(EVIDENCE), TEXT, 0, 0, 1 },
-    [DATE] = { "date", IN(EVIDENCE), TEXT, 0, 0, 1 },
-    [SOURCE] = { "source", IN(EVIDENCE), TEXT, 0, 0, 1 },
-    [NOTE] = { "note", IN(EVIDENCE), TEXT, 0, 0, 1 }
+    [SPEED] = { "speed", BOTH, NUMBER, 3200, 12800, 1, 0 },
+    [CL] = { "cl", BOTH, NUMBER, 20, 98, 2, 0 },
+    [TRCD] = TICKS("trcd"),
+    [TRP] = TICKS("trp"),
+    [TRAS] = TICKS("tras"),
+    [VDD] = MILLIVOLT("vdd_mv", BOTH, 1000, 1500),
+    [VDDQ] = MILLIVOLT("vddq_mv", BOTH, 1000, 1500),
+    [VPP] = MILLIVOLT("vpp_mv", BOTH, 1500, 2100),
+    [VMC] = MILLIVOLT("vmc_mv", XMP_ONLY, 1000, 1500),
+    [TCK_PS] = TIMING("tck_ps", 0),
+    [TAA_PS] = TIMING("taa_ps", 0),
+    [TRCD_PS] = TIMING("trcd_ps", 0),
+    [TRP_PS] = TIMING("trp_ps", 0),
+    [TRAS_PS] = TIMING("tras_ps", 0),
+    [TRC_PS] = TIMING("trc_ps", 0),
+    [TWR_PS] = TIMING("twr_ps", 40),
+    [TRFC1_NS] = TIMING("trfc1_ns", 42),
+    [TRFC2_NS] = TIMING("trfc2_ns", 44),
+    [TRFCSB_NS] = TIMING("trfcsb_ns", 46),
+    [FINE] = { "fine", BOTH, TRUTH, 0, 1, 1, 0 },
+    [TRRD_L_PS] = TIMING("trrd_l_ps", 70),
+    [TCCD_L_PS] = TIMING("tccd_l_ps", 73),
+    [TCCD_L_WR_PS] = TIMING("tccd_l_wr_ps", 76),
+    [TCCD_L_WR2_PS] = TIMING("tccd_l_wr2_ps", 79),
+    [TFAW_PS] = TIMING("tfaw_ps", 0),
+    [TCCD_L_WTR_PS] = TIMING("tccd_l_wtr_ps", 85),
+    [TCCD_S_WTR_PS] = TIMING("tccd_s_wtr_ps", 88),
+    [TRTP_PS] = TIMING("trtp_ps", 91),
+    [CL_LIST] = { "cl_list", XMP_ONLY, LIST, 20, 98, 2, 0 },
+    [COMMAND_RATE] = { "command_rate", XMP_ONLY, NUMBER, 0, 3, 1, 0 },
+    [BOOST] = { "boost", XMP_ONLY, NUMBER, 0, 255, 1, 0 },
+    [SKIP] = { "skip", IN(PROFILE_XMP) | IN(PROFILE_EXPO), TRUTH, 0, 1, 1, 0 },
+    [NAME] = FREE_TEXT("name", PROFILE),
+    [VERSION] = FREE_TEXT("ofp", TOP),
+    [FORMATS] = FREE_TEXT("formats", TOP),
+    [PMIC] = { "pmic", IN(XMP), LIST, 0, 255, 1, 0 },
+    [PAD] = { "pad", IN(XMP), NUMBER, 0, 32, 32, 0 },
+    [REVISION] = FREE_TEXT("revision", EXPO),
+    [AT] = { "at", IN(UNKNOWN), NUMBER, 640, 959, 1, 0 },
+    [BYTES] = { "bytes", IN(UNKNOWN), LIST, 0, 255, 1, 0 },
+    [KIND] = FREE_TEXT("kind", EVIDENCE),
+    [BY] = FREE_TEXT("by", EVIDENCE),
+    [DATE] = FREE_TEXT("date", EVIDENCE),
+    [SOURCE] = FREE_TEXT("source", EVIDENCE),
+    [NOTE] = FREE_TEXT("note", EVIDENCE)
 };
 
-/* ---- 2. The settings: what a file says, and nothing that the rules add ---------------------- */
+/* ---- 2. Where the values are stored (the profile tables of sections 4.2 and 4.3) ------------- */
 
 enum format { FORMAT_XMP, FORMAT_EXPO, FORMAT_COUNT };
 
+/* COPY is a byte of the card's public half. It belongs to the finer timing before it. */
+enum form { VOLTAGE, SIXTEEN_BITS, BYTE, CL_BITS, COPY };
+
+struct field {
+    uint8_t position; /* from the start of the profile */
+    uint8_t form;
+    uint8_t what; /* the key, or the card byte for COPY */
+};
+
+static const struct field xmp_fields[] = {
+    { 0, VOLTAGE, VPP }, { 1, VOLTAGE, VDD }, { 2, VOLTAGE, VDDQ }, { 4, VOLTAGE, VMC },
+    { 5, SIXTEEN_BITS, TCK_PS }, { 7, CL_BITS, CL_LIST },
+    { 13, SIXTEEN_BITS, TAA_PS }, { 15, SIXTEEN_BITS, TRCD_PS }, { 17, SIXTEEN_BITS, TRP_PS },
+    { 19, SIXTEEN_BITS, TRAS_PS }, { 21, SIXTEEN_BITS, TRC_PS }, { 23, SIXTEEN_BITS, TWR_PS },
+    { 25, SIXTEEN_BITS, TRFC1_NS }, { 27, SIXTEEN_BITS, TRFC2_NS }, { 29, SIXTEEN_BITS, TRFCSB_NS },
+    { 31, SIXTEEN_BITS, TRRD_L_PS }, { 33, COPY, 72 },
+    { 34, SIXTEEN_BITS, TCCD_L_WR_PS }, { 36, COPY, 78 },
+    { 37, SIXTEEN_BITS, TCCD_L_WR2_PS }, { 39, COPY, 81 },
+    { 40, SIXTEEN_BITS, TCCD_L_WTR_PS }, { 42, COPY, 87 },
+    { 43, SIXTEEN_BITS, TCCD_S_WTR_PS }, { 45, COPY, 90 },
+    { 46, SIXTEEN_BITS, TCCD_L_PS }, { 48, COPY, 75 },
+    { 49, SIXTEEN_BITS, TRTP_PS }, { 51, COPY, 93 },
+    { 52, SIXTEEN_BITS, TFAW_PS }, { 54, COPY, 84 },
+    { 59, BYTE, BOOST }, { 60, BYTE, COMMAND_RATE }
+};
+
+static const struct field expo_fields[] = {
+    { 0, VOLTAGE, VDD }, { 1, VOLTAGE, VDDQ }, { 2, VOLTAGE, VPP },
+    { 4, SIXTEEN_BITS, TCK_PS },
+    { 6, SIXTEEN_BITS, TAA_PS }, { 8, SIXTEEN_BITS, TRCD_PS }, { 10, SIXTEEN_BITS, TRP_PS },
+    { 12, SIXTEEN_BITS, TRAS_PS }, { 14, SIXTEEN_BITS, TRC_PS }, { 16, SIXTEEN_BITS, TWR_PS },
+    { 18, SIXTEEN_BITS, TRFC1_NS }, { 20, SIXTEEN_BITS, TRFC2_NS }, { 22, SIXTEEN_BITS, TRFCSB_NS },
+    { 24, SIXTEEN_BITS, TRRD_L_PS }, { 26, SIXTEEN_BITS, TCCD_L_PS },
+    { 28, SIXTEEN_BITS, TCCD_L_WR_PS }, { 30, SIXTEEN_BITS, TCCD_L_WR2_PS },
+    { 32, SIXTEEN_BITS, TFAW_PS }, { 34, SIXTEEN_BITS, TCCD_L_WTR_PS },
+    { 36, SIXTEEN_BITS, TCCD_S_WTR_PS }, { 38, SIXTEEN_BITS, TRTP_PS }
+};
+
+static const struct layout {
+    const struct field *fields;
+    size_t count;
+    uint16_t profile[2]; /* where profiles 1 and 2 begin on the card */
+    uint8_t tck_at;      /* the position of tck_ps: a profile is there if it isn't 0 */
+} layouts[FORMAT_COUNT] = {
+    { xmp_fields, sizeof xmp_fields / sizeof xmp_fields[0], { 704, 768 }, 5 },
+    { expo_fields, sizeof expo_fields / sizeof expo_fields[0], { 842, 882 }, 4 }
+};
+
+/* ---- 3. The settings: what a file says, and nothing that the rules add ---------------------- */
+
 struct settings {
     bool has[SETTING_COUNT];
-    uint16_t value[SETTING_COUNT]; /* a truth value is 0 or 1; CL_LIST uses cl_bits instead */
+    uint32_t value[SETTING_COUNT]; /* a truth value is 0 or 1; CL_LIST uses cl_bits instead */
     uint8_t cl_bits[5];            /* the 40 bits of section 4.2, positions 7-11 */
 };
 
@@ -179,7 +229,7 @@ static void start_file(struct settings_file *file)
     file->revision = 0x10;
 }
 
-/* ---- 3. Bytes and checksums ------------------------------------------------------------------ */
+/* ---- 4. Bytes and checksums ------------------------------------------------------------------ */
 
 static uint32_t get16(const uint8_t *from)
 {
@@ -262,13 +312,7 @@ static enum ofp_result check_card(const uint8_t *card, size_t size)
     return OFP_DONE;
 }
 
-/* ---- 4. The rules for missing keys (section 3.2) --------------------------------------------- */
-
-/* One profile in one format, with a value for every key. */
-struct values {
-    uint32_t v[SETTING_COUNT];
-    uint8_t cl_bits[5];
-};
+/* ---- 5. The rules for missing keys (section 3.2) --------------------------------------------- */
 
 static void set_cl_bit(uint8_t *cl_bits, uint32_t cl)
 {
@@ -283,6 +327,8 @@ static void set_cl_bit(uint8_t *cl_bits, uint32_t cl)
  */
 static uint32_t by_rule(enum key key, const uint32_t *v, enum format format, const uint8_t *card)
 {
+    if (key_rules[key].card_at != 0)
+        return get16(card + key_rules[key].card_at);
     switch (key) {
     case VDDQ: return v[VDD];
     case VPP: return 1800;
@@ -293,27 +339,11 @@ static uint32_t by_rule(enum key key, const uint32_t *v, enum format format, con
     case TRP_PS: return v[TRP] * v[TCK_PS];
     case TRAS_PS: return v[TRAS] * v[TCK_PS];
     case TRC_PS: return v[TRAS_PS] + v[TRP_PS];
-    case TWR_PS: return get16(card + 40);
-    case TRFC1_NS: return get16(card + 42);
-    case TRFC2_NS: return get16(card + 44);
-    case TRFCSB_NS: return get16(card + 46);
     case FINE: return format == FORMAT_EXPO;
-    case TRRD_L_PS: return get16(card + 70);
-    case TCCD_L_PS: return get16(card + 73);
-    case TCCD_L_WR_PS: return get16(card + 76);
-    case TCCD_L_WR2_PS: return get16(card + 79);
     case TFAW_PS: return card[84] * 2000000u / v[SPEED]; /* one byte; divides once */
-    case TCCD_L_WTR_PS: return get16(card + 85);
-    case TCCD_S_WTR_PS: return get16(card + 88);
-    case TRTP_PS: return get16(card + 91);
     case COMMAND_RATE: return 2;
     default: return 0; /* BOOST and SKIP; CL_LIST has no number */
     }
-}
-
-static bool is_finer(enum key key)
-{
-    return key >= FINER && key < FINER + FINER_COUNT;
 }
 
 /*
@@ -321,43 +351,35 @@ static bool is_finer(enum key key)
  * Call it only for a profile that is written: only there a missing key or a large timing matters.
  */
 static enum ofp_result resolve(const struct profile *profile, enum format format,
-                               const uint8_t *card, struct values *out)
+                               const uint8_t *card, struct settings *out)
 {
+    uint32_t *v = out->value;
     clear(out, sizeof *out);
     for (enum key key = 0; key < SETTING_COUNT; key++) {
-        const struct settings *from = NULL;
-        if (profile->only[format].has[key])
-            from = &profile->only[format];
-        else if (profile->shared.has[key])
+        const struct settings *from = &profile->only[format];
+        if (!from->has[key])
             from = &profile->shared;
 
-        if (key == CL_LIST) {
-            if (from == NULL)
-                set_cl_bit(out->cl_bits, out->v[CL]);
-            for (size_t i = 0; from != NULL && i < 5; i++)
+        if (from->has[key]) {
+            v[key] = from->value[key];
+            for (size_t i = 0; key == CL_LIST && i < 5; i++)
                 out->cl_bits[i] = from->cl_bits[i];
-        } else if (from != NULL) {
-            out->v[key] = from->value[key];
-        } else if (key <= LAST_REQUIRED) {
+        } else if (is_required(key)) {
             return OFP_FILE_KEY_MISSING;
+        } else if (key == CL_LIST) {
+            set_cl_bit(out->cl_bits, v[CL]);
         } else {
-            out->v[key] = by_rule(key, out->v, format, card);
+            v[key] = by_rule(key, v, format, card);
         }
 
         /* Section 3.3: a finer timing matters only if "fine" is true. */
-        if (out->v[key] > TIMING_MAX && (!is_finer(key) || out->v[FINE] != 0))
+        if (v[key] > TIMING_MAX && (!is_finer(key) || v[FINE] != 0))
             return OFP_FILE_TIMING;
     }
     return OFP_DONE;
 }
 
-/* ---- 5. Building the 320 bytes (section 4) --------------------------------------------------- */
-
-/* The eight groups of XMP positions 31-54, each with the card byte that follows the number. */
-static const struct { uint8_t key, card_byte; } xmp_finer[FINER_COUNT] = {
-    { TRRD_L_PS, 72 }, { TCCD_L_WR_PS, 78 }, { TCCD_L_WR2_PS, 81 }, { TCCD_L_WTR_PS, 87 },
-    { TCCD_S_WTR_PS, 90 }, { TCCD_L_PS, 75 }, { TRTP_PS, 93 }, { TFAW_PS, 84 }
-};
+/* ---- 6. Building the 320 bytes (section 4) --------------------------------------------------- */
 
 static bool is_written(const struct settings_file *file, unsigned n, enum format format)
 {
@@ -365,42 +387,29 @@ static bool is_written(const struct settings_file *file, unsigned n, enum format
     return file->wants[format] && n < file->profiles && !(only->has[SKIP] && only->value[SKIP]);
 }
 
-static void put_nine(uint8_t *to, const uint32_t *v)
+/* Writes one profile. Its bytes are 0 before, and stay 0 where nothing is stored. */
+static void put_profile(uint8_t *to, enum format format, const struct settings *settings,
+                        const uint8_t *card)
 {
-    for (unsigned i = 0; i < NINE_COUNT; i++)
-        put16(to + 2 * i, v[NINE + i]);
-}
+    const struct layout *layout = &layouts[format];
+    for (size_t i = 0; i < layout->count; i++) {
+        const struct field *field = &layout->fields[i];
+        uint8_t *at = to + field->position;
+        bool finer = field->form == COPY || is_finer(field->what);
+        uint32_t value = field->form == COPY ? card[field->what] : settings->value[field->what];
 
-/* Section 4.2, second table. `to` has 64 bytes, all 0. */
-static void build_xmp_profile(uint8_t *to, const struct values *values, const uint8_t *card)
-{
-    const uint32_t *v = values->v;
-    to[0] = voltage_to_byte(v[VPP]);
-    to[1] = voltage_to_byte(v[VDD]);
-    to[2] = voltage_to_byte(v[VDDQ]);
-    to[4] = voltage_to_byte(v[VMC]);
-    put16(to + 5, v[TCK_PS]);
-    for (size_t i = 0; i < 5; i++)
-        to[7 + i] = values->cl_bits[i];
-    put_nine(to + 13, v);
-    for (size_t i = 0; v[FINE] != 0 && i < FINER_COUNT; i++) {
-        put16(to + 31 + 3 * i, v[xmp_finer[i].key]);
-        to[31 + 3 * i + 2] = card[xmp_finer[i].card_byte];
+        if (finer && settings->value[FINE] == 0)
+            continue;
+        if (field->form == VOLTAGE)
+            at[0] = voltage_to_byte(value);
+        else if (field->form == SIXTEEN_BITS)
+            put16(at, value);
+        else if (field->form == CL_BITS)
+            for (size_t n = 0; n < 5; n++)
+                at[n] = settings->cl_bits[n];
+        else
+            at[0] = (uint8_t)value; /* a byte of the card, or at most 255 by key_rules */
     }
-    to[59] = (uint8_t)v[BOOST];
-    to[60] = (uint8_t)v[COMMAND_RATE];
-}
-
-/* Section 4.3, second table. `to` has 40 bytes, all 0. */
-static void build_expo_profile(uint8_t *to, const uint32_t *v)
-{
-    to[0] = voltage_to_byte(v[VDD]);
-    to[1] = voltage_to_byte(v[VDDQ]);
-    to[2] = voltage_to_byte(v[VPP]);
-    put16(to + 4, v[TCK_PS]);
-    put_nine(to + 6, v);
-    for (unsigned i = 0; v[FINE] != 0 && i < FINER_COUNT; i++)
-        put16(to + 24 + 2 * i, v[FINER + i]);
 }
 
 /* Section 4.2, first table, without position 3. */
@@ -427,35 +436,34 @@ static void build_xmp_header(uint8_t *to, const struct settings_file *file, cons
 static enum ofp_result build(const struct settings_file *file, const uint8_t *card,
                              uint8_t area[AREA_SIZE])
 {
-    struct values values;
+    uint8_t *xmp = area + IN_AREA(XMP_HEADER), *expo = area + IN_AREA(EXPO_BLOCK);
 
     clear(area, AREA_SIZE);
     if (file->wants[FORMAT_XMP])
-        build_xmp_header(area + IN_AREA(XMP_HEADER), file, card);
+        build_xmp_header(xmp, file, card);
     if (file->wants[FORMAT_EXPO]) {
-        static const char letters[4] = { 'E', 'X', 'P', 'O' };
         for (size_t i = 0; i < 4; i++)
-            area[IN_AREA(EXPO_BLOCK) + i] = (uint8_t)letters[i];
-        area[IN_AREA(EXPO_BLOCK) + 4] = file->revision;
+            expo[i] = (uint8_t)"EXPO"[i];
+        expo[4] = file->revision;
     }
 
     for (enum format format = 0; format < FORMAT_COUNT; format++) {
         bool any = false;
         for (unsigned n = 0; n < 2; n++) {
+            struct settings settings;
+            enum ofp_result result;
             if (!is_written(file, n, format))
                 continue;
-            enum ofp_result result = resolve(&file->profile[n], format, card, &values);
+            result = resolve(&file->profile[n], format, card, &settings);
             if (result != OFP_DONE)
                 return result;
             any = true;
+            put_profile(area + IN_AREA(layouts[format].profile[n]), format, &settings, card);
             if (format == FORMAT_XMP) {
-                build_xmp_profile(area + IN_AREA(XMP_PROFILE(n)), &values, card);
-                area[IN_AREA(XMP_HEADER) + 3] |= n == 0 ? 1 : 2;
+                xmp[3] |= n == 0 ? 1 : 2;
             } else {
-                build_expo_profile(area + IN_AREA(EXPO_PROFILE(n)), values.v);
-                area[IN_AREA(EXPO_BLOCK) + 5] |= n == 0 ? 0x03 : 0x30;
-                if (values.v[FINE] != 0)
-                    area[IN_AREA(EXPO_BLOCK) + 6] |= n == 0 ? 1 : 16;
+                expo[5] |= n == 0 ? 0x03 : 0x30;
+                expo[6] |= settings.value[FINE] == 0 ? 0 : n == 0 ? 1 : 16;
             }
         }
         if (file->wants[format] && !any)
@@ -473,7 +481,7 @@ static enum ofp_result build(const struct settings_file *file, const uint8_t *ca
     return OFP_DONE;
 }
 
-/* ---- 6. Reading the text (section 3) --------------------------------------------------------- */
+/* ---- 7. Reading the text (section 3) --------------------------------------------------------- */
 
 struct parser {
     const uint8_t *at, *end; /* the rest of the current line, without its line break */
@@ -665,7 +673,7 @@ static enum ofp_result store(struct parser *p, enum key key, const struct value 
                               : p->table == PROFILE_XMP ? &profile->only[FORMAT_XMP]
                                                         : &profile->only[FORMAT_EXPO];
         to->has[key] = true;
-        to->value[key] = (uint16_t)value->number; /* no range goes past 65535 */
+        to->value[key] = value->number;
         for (size_t i = 0; key == CL_LIST && i < size; i++)
             set_cl_bit(to->cl_bits, value->list[i]);
         return OFP_DONE;
@@ -844,7 +852,7 @@ static enum ofp_result parse(const uint8_t *text, size_t size, struct settings_f
     return close_table(&p);
 }
 
-/* ---- 7. Describing a card (section 5) -------------------------------------------------------- */
+/* ---- 8. Describing a card (section 5) -------------------------------------------------------- */
 
 static uint32_t distance(uint32_t a, uint32_t b)
 {
@@ -872,78 +880,72 @@ static uint32_t nearest_ticks(enum key key, uint32_t tck_ps, uint32_t ps)
     return best;
 }
 
-/* Takes one profile apart, the opposite of build_xmp_profile() and build_expo_profile(). */
-static enum ofp_result take_apart(const uint8_t *from, enum format format, struct values *values)
+/* Reads one profile, the opposite of put_profile(). Speed and ticks aren't stored: they are guessed. */
+static enum ofp_result take_profile(const uint8_t *from, enum format format, struct settings *out)
 {
-    bool xmp = format == FORMAT_XMP;
-    uint32_t *v = values->v;
-    const uint8_t *nine = from + (xmp ? 13 : 6);
-    const uint8_t *finer = from + (xmp ? 31 : 24);
+    static const uint8_t ticks[4][2] = { { CL, TAA_PS }, { TRCD, TRCD_PS }, { TRP, TRP_PS },
+                                         { TRAS, TRAS_PS } };
+    const struct layout *layout = &layouts[format];
+    uint32_t *v = out->value;
 
-    clear(values, sizeof *values);
-    v[VDD] = byte_to_voltage(from[xmp ? 1 : 0], VDD);
-    v[VDDQ] = byte_to_voltage(from[xmp ? 2 : 1], VDDQ);
-    v[VPP] = byte_to_voltage(from[xmp ? 0 : 2], VPP);
-    v[VMC] = xmp ? byte_to_voltage(from[4], VMC) : 1100;
-    if (v[VDD] == 0 || v[VDDQ] == 0 || v[VPP] == 0 || v[VMC] == 0)
-        return OFP_CARD_VOLTAGE;
+    clear(out, sizeof *out);
+    for (size_t i = 0; i < layout->count; i++) {
+        const struct field *field = &layout->fields[i];
+        const uint8_t *at = from + field->position;
+        uint32_t value = field->form == SIXTEEN_BITS ? get16(at) : at[0];
 
-    v[TCK_PS] = get16(from + (xmp ? 5 : 4));
-    for (unsigned i = 0; i < NINE_COUNT; i++)
-        v[NINE + i] = get16(nine + 2 * i);
-    for (unsigned i = 0; i < FINER_COUNT; i++)
-        v[xmp ? xmp_finer[i].key : FINER + i] = get16(finer + (xmp ? 3 : 2) * i);
-    for (unsigned i = 0; i < FINER_COUNT * (xmp ? 3u : 2u); i++)
-        if (finer[i] != 0) /* section 5: true if any of its finer bytes isn't 0 */
-            v[FINE] = 1;
-
+        if (field->form == VOLTAGE) {
+            value = byte_to_voltage(at[0], field->what);
+            if (value == 0)
+                return OFP_CARD_VOLTAGE;
+        }
+        if (field->form != COPY)
+            v[field->what] = value;
+        for (size_t n = 0; field->form == CL_BITS && n < 5; n++)
+            out->cl_bits[n] = at[n];
+        if (value != 0 && (field->form == COPY || is_finer(field->what)))
+            v[FINE] = 1; /* section 5: true if any of its finer bytes isn't 0 */
+    }
     v[SPEED] = nearest_speed(v[TCK_PS]);
-    v[CL] = nearest_ticks(CL, v[TCK_PS], v[TAA_PS]);
-    v[TRCD] = nearest_ticks(TRCD, v[TCK_PS], v[TRCD_PS]);
-    v[TRP] = nearest_ticks(TRP, v[TCK_PS], v[TRP_PS]);
-    v[TRAS] = nearest_ticks(TRAS, v[TCK_PS], v[TRAS_PS]);
-
-    for (size_t i = 0; xmp && i < 5; i++)
-        values->cl_bits[i] = from[7 + i];
-    v[BOOST] = xmp ? from[59] : 0;
-    /* A rate above 3 has no key. Then the rule's 2 stands here and [[unknown]] has the real one. */
-    v[COMMAND_RATE] = xmp && from[60] <= key_rules[COMMAND_RATE].max ? from[60] : 2;
+    for (size_t i = 0; i < 4; i++)
+        v[ticks[i][0]] = nearest_ticks(ticks[i][0], v[TCK_PS], v[ticks[i][1]]);
     return OFP_DONE;
 }
 
 /* Keeps only what the rules don't give already (section 5: "should leave out"). */
-static void keep_needed(const struct values *card_has, enum format format, const uint8_t *card,
+static void keep_needed(const struct settings *card_has, enum format format, const uint8_t *card,
                         struct settings *to)
 {
-    struct values now; /* what the writer will have worked out when it comes to this key */
-    uint8_t only_cl[5] = { 0 };
+    struct settings now; /* what the writer will have worked out when it comes to this key */
     bool any_cl = false, other_cl = false;
 
     clear(&now, sizeof now);
-    for (enum key key = 0; key < SETTING_COUNT; key++) {
-        uint32_t want = card_has->v[key];
-        uint32_t rule = key <= LAST_REQUIRED ? 0 : by_rule(key, now.v, format, card);
-        if (key == CL_LIST || (is_finer(key) && now.v[FINE] == 0))
+    for (enum key key = 0; key < SKIP; key++) {
+        const struct key_rule *rule = &key_rules[key];
+        uint32_t want = card_has->value[key], given;
+        bool in_format = (rule->tables & IN(format == FORMAT_XMP ? PROFILE_XMP : PROFILE_EXPO)) != 0;
+        if (!in_format || key == CL_LIST || (is_finer(key) && now.value[FINE] == 0))
             continue;
+        given = is_required(key) ? 0 : by_rule(key, now.value, format, card);
         /*
-         * An exact timing of 0 has no key, because keys begin at 1. We write 1, and [[unknown]]
-         * sets the byte to 0. Leaving the key out isn't safe: the rule could give more than 65535,
-         * and our own file would be refused.
+         * A number that the key can't hold, such as a timing of 0, becomes the nearest one that it
+         * can, and [[unknown]] puts the byte right. Leaving the key out isn't safe: the rule could
+         * give more than 65535, and our own file would be refused.
          */
-        if (want != rule && want < key_rules[key].min)
-            want = key_rules[key].min;
-        now.v[key] = want;
-        to->has[key] = want != rule;
-        to->value[key] = (uint16_t)want;
+        if (want != given)
+            want = want < rule->min ? rule->min : want > rule->max ? rule->max : want;
+        now.value[key] = want;
+        to->has[key] = want != given;
+        to->value[key] = want;
     }
 
     if (format == FORMAT_EXPO)
         return;
-    set_cl_bit(only_cl, now.v[CL]);
+    set_cl_bit(now.cl_bits, now.value[CL]);
     for (size_t i = 0; i < 5; i++) {
         to->cl_bits[i] = card_has->cl_bits[i];
         any_cl = any_cl || to->cl_bits[i] != 0;
-        other_cl = other_cl || to->cl_bits[i] != only_cl[i];
+        other_cl = other_cl || to->cl_bits[i] != now.cl_bits[i];
     }
     /* A list can't be empty. If no bit is set, [[unknown]] clears the bit of "cl". */
     to->has[CL_LIST] = any_cl && other_cl;
@@ -1000,30 +1002,29 @@ static unsigned take_names(const uint8_t *names, uint8_t pad, struct settings_fi
     return wrong;
 }
 
-static bool has_letters(const uint8_t *card, enum format format)
+/* Section 5: a profile is there if the letters of its format are, and its tck_ps isn't 0. */
+static bool is_there(const uint8_t *card, unsigned n, enum format format)
 {
     const uint8_t *xmp = card + XMP_HEADER, *expo = card + EXPO_BLOCK;
-    if (format == FORMAT_XMP)
-        return xmp[0] == 0x0C && xmp[1] == 0x4A && xmp[2] == 0x30;
-    return expo[0] == 'E' && expo[1] == 'X' && expo[2] == 'P' && expo[3] == 'O';
+    bool letters = format == FORMAT_XMP
+                       ? xmp[0] == 0x0C && xmp[1] == 0x4A && xmp[2] == 0x30
+                       : expo[0] == 'E' && expo[1] == 'X' && expo[2] == 'P' && expo[3] == 'O';
+    return letters && get16(card + layouts[format].profile[n] + layouts[format].tck_at) != 0;
 }
 
 /* Everything of section 5 except the text itself. */
 static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
 {
-    bool there[2][FORMAT_COUNT];
     uint8_t area[AREA_SIZE];
     enum ofp_result result;
 
     start_file(file);
     for (enum format format = 0; format < FORMAT_COUNT; format++) {
-        for (unsigned n = 0; n < 2; n++) {
-            const uint8_t *tck = card + (format == FORMAT_XMP ? XMP_PROFILE(n) + 5 : EXPO_PROFILE(n) + 4);
-            there[n][format] = has_letters(card, format) && get16(tck) != 0;
-            if (there[n][format] && file->profiles < n + 1)
-                file->profiles = n + 1;
-        }
-        file->wants[format] = there[0][format] || there[1][format];
+        file->wants[format] = is_there(card, 0, format) || is_there(card, 1, format);
+        if (file->wants[format] && file->profiles == 0)
+            file->profiles = 1;
+        if (is_there(card, 1, format))
+            file->profiles = 2;
     }
     if (file->profiles == 0)
         return OFP_CARD_NO_PROFILE;
@@ -1031,19 +1032,18 @@ static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
     for (unsigned n = 0; n < file->profiles; n++) {
         struct profile *profile = &file->profile[n];
         for (enum format format = 0; format < FORMAT_COUNT; format++) {
-            const uint8_t *from = card + (format == FORMAT_XMP ? XMP_PROFILE(n) : EXPO_PROFILE(n));
-            struct values values;
-            if (there[n][format]) {
-                result = take_apart(from, format, &values);
+            struct settings settings;
+            if (is_there(card, n, format)) {
+                result = take_profile(card + layouts[format].profile[n], format, &settings);
                 if (result != OFP_DONE)
                     return result;
-                keep_needed(&values, format, card, &profile->only[format]);
+                keep_needed(&settings, format, card, &profile->only[format]);
             } else if (file->wants[format]) {
                 profile->only[format].has[SKIP] = true;
                 profile->only[format].value[SKIP] = 1;
             }
         }
-        share(profile, there[n][FORMAT_XMP], there[n][FORMAT_EXPO]);
+        share(profile, is_there(card, n, FORMAT_XMP), is_there(card, n, FORMAT_EXPO));
     }
 
     if (file->wants[FORMAT_XMP]) {
@@ -1076,7 +1076,7 @@ static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
     return OFP_DONE;
 }
 
-/* ---- 8. Printing the text (section 3) -------------------------------------------------------- */
+/* ---- 9. Printing the text (section 3) -------------------------------------------------------- */
 
 struct printer {
     uint8_t *to;
@@ -1224,7 +1224,7 @@ static void print_file(struct printer *out, const struct settings_file *file)
     print_unknown(out, file);
 }
 
-/* ---- 9. The public functions ----------------------------------------------------------------- */
+/* ---- 10. The public functions ---------------------------------------------------------------- */
 
 /* From the text to the 320 bytes. `card` has passed check_card(). */
 static enum ofp_result text_to_area(const uint8_t *text, size_t size, const uint8_t *card,
