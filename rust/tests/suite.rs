@@ -1,6 +1,8 @@
 //! Runs every case of the conformance suite in `../suite/` inside this process,
-//! with the same meaning as `suite/run.py`. If this passes, the crate conforms
-//! to OFP 0.1 (section 9 of SPEC.md).
+//! with the same meaning as `suite/run.py`. It is stricter in three points: a
+//! panic isn't a refusal, a refusal must leave the card and the text untouched,
+//! and lost cases are noticed. Together with `program.rs`, which tests the
+//! commands and exit codes, it covers section 9 of SPEC.md.
 //!
 //! The suite is part of the repository, not of the published crate.
 use ofp::{AREA, AREA_LEN, read, write};
@@ -69,11 +71,12 @@ fn blocks(path: &Path) -> Result<Vec<Vec<u8>>, String> {
 fn hex(digits: &str) -> Option<Vec<u8>> {
     digits.as_bytes().chunks(2).map(|two| u8::from_str_radix(std::str::from_utf8(two).ok().filter(|t| t.len() == 2)?, 16).ok()).collect()
 }
-/// A file that holds one whole card.
+/// A file that holds one card. Its length isn't always right, because a tool must
+/// refuse such a card.
 fn card(path: &Path) -> Result<Vec<u8>, String> {
     match <[Vec<u8>; 1]>::try_from(blocks(path)?) {
-        Ok([card]) if card.len() == 1024 => Ok(card),
-        _ => Err(format!("{} doesn't hold one card of 1,024 bytes", path.display())),
+        Ok([card]) => Ok(card),
+        Err(_) => Err(format!("{} doesn't hold one card", path.display())),
     }
 }
 /// The bytes that differ, for a message that a person can use.

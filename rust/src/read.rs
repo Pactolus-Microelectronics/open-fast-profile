@@ -11,7 +11,9 @@ use core::fmt::Write;
 /// many bytes had to go into `[[unknown]]`.
 ///
 /// # Errors
-/// Refuses a card that isn't healthy or that has no profile.
+/// Refuses a card that isn't healthy, that has no profile, or that holds a voltage
+/// which OFP can't describe. If `out` has no room for the whole file, the error is
+/// [`ErrorKind::Room`](crate::ErrorKind::Room), and a part of the file is already in `out`.
 pub fn read(card: &[u8], out: &mut dyn Write) -> Result<u16, Error> {
     if !base_ok(card) {
         return no(0, K::Card);

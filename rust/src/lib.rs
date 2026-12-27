@@ -10,6 +10,9 @@
 //!
 //! The crate only changes a byte buffer. It never talks to a memory module.
 //!
+//! The library needs no standard library and no heap. For a microcontroller, build
+//! it with `--lib`, because the small program `ofp` in this package does need them.
+//!
 //! # Example
 //!
 //! ```

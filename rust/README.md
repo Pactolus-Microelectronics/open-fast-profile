@@ -3,7 +3,7 @@
 The Rust implementation of [Open Fast Profile](https://github.com/Pactolus-Microelectronics/open-fast-profile):
 one small open text file for the fast settings of a DDR5 memory stick, written as Intel XMP 3.0 and
 AMD EXPO, and read back. No standard library, no heap, no unsafe code, no dependencies, so it also
-runs on a microcontroller.
+runs on a microcontroller. Rust 1.85 or newer is enough.
 
 ```rust,no_run
 fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -14,7 +14,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let mut text = String::new(); // and back
     let unexplained = ofp::read(&card, &mut text)?;
-    println!("{text}\n{unexplained} bytes that nobody has explained in public");
+    println!("{text}\n{unexplained} bytes have no key, so they are in [[unknown]]");
     Ok(())
 }
 ```
@@ -24,5 +24,13 @@ The crate only changes a byte buffer. It never talks to a memory module.
 The package also has a small program for the test suite: `ofp write FILE CARD_IN CARD_OUT` and
 `ofp read CARD_IN FILE_OUT`.
 
-In the repository, `cargo test` runs every case of the test suite. If it passes, the crate conforms to
-OFP 0.1. It needs Rust 1.85 or newer.
+## Test it
+
+```sh
+git clone https://github.com/Pactolus-Microelectronics/open-fast-profile
+cd open-fast-profile/rust
+cargo test
+```
+
+This runs every case of the test suite, and it names each one that fails. If all tests pass, the crate
+and its program conform to OFP 0.1. The package on crates.io doesn't contain the suite.

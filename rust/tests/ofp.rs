@@ -39,8 +39,36 @@ fn the_box_gives_the_factory_bytes() {
     let from = write(BOX, &mut b).unwrap();
     assert_eq!(b, factory());
     let n = |o| from.iter().filter(|&&x| x == o).count();
-    println!("file {} card {} rule {} marker {} unknown {} checksum {} empty {}", n(Origin::File), n(Origin::Card), n(Origin::Rule), n(Origin::Marker), n(Origin::Unknown), n(Origin::Checksum), n(Origin::Empty));
-    assert_eq!(n(Origin::Unknown), 3);
+    use Origin::*;
+    assert_eq!([File, Card, Rule, Marker, Unknown, Checksum, Empty].map(n), [92, 62, 29, 8, 3, 8, 118]);
+    for (at, origin) in [
+        (640, Marker),   // the letters of XMP
+        (645, Card),     // pmic
+        (647, Unknown),  // header positions 7 to 9
+        (654, File),     // the name
+        (686, Rule),     // the third name
+        (702, Checksum),
+        (704, Rule),     // vpp_mv, not in the file
+        (705, File),     // vdd_mv
+        (721, File),     // trp_ps, from ticks
+        (725, File),     // trc_ps, a sum
+        (727, Card),     // twr_ps
+        (735, Empty),    // no finer timings in XMP ...
+        (866, Card),     // ... but in EXPO
+        (874, Rule),     // tfaw_ps
+        (957, Empty),
+    ] {
+        assert_eq!(from[at - AREA], origin, "byte {at}");
+    }
+}
+/// With `fine`, XMP holds eight numbers and eight copied bytes, all of them from
+/// the card. Only `tfaw_ps` is worked out by a rule.
+#[test]
+fn finer_timings_come_from_the_card() {
+    let from = write(&BOX.replacen("cl = 38", "cl = 38\nfine = true", 1), &mut wiped()).unwrap();
+    for at in 735..=758 {
+        assert_eq!(from[at - AREA], if at == 756 || at == 757 { Origin::Rule } else { Origin::Card }, "byte {at}");
+    }
 }
 #[test]
 fn a_real_card_becomes_the_box() {

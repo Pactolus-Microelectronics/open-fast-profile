@@ -1,6 +1,6 @@
-//! `speed` and `cl` aren't on a card, so a reader works them out (section 5 of
-//! SPEC.md). The suite can't check this, because a card comes back byte for byte
-//! with other numbers too. The file is only less clear then.
+//! Is the file that a reader writes a good one (section 5 of SPEC.md)? The suite
+//! can't check this, because a card comes back byte for byte with a bad file too:
+//! one with odd numbers, or with everything in `[[unknown]]`.
 use ofp::{read, seal, write};
 
 /// Write a file with these lines on a made-up card, and read it back.
@@ -62,4 +62,35 @@ fn cl_is_the_nearest_even_number() {
             assert_eq!(cl(tck, taa), nearest, "{taa} ps with a tick of {tck} ps");
         }
     }
+}
+
+/// The same for `trcd`, `trp` and `tras`, where 1 to 999 are allowed. Ties are
+/// left out here: SPEC.md doesn't decide them, and `ofp.py` takes another number.
+#[test]
+fn the_other_ticks_are_the_nearest_numbers() {
+    for (exact, ticks) in [(1, 1), (11399, 38), (11400, 38), (11401, 38), (11549, 38), (11551, 39), (11699, 39)] {
+        for key in ["trcd", "trp", "tras"] {
+            let text = there_and_back("xmp", &format!("speed = 6000\ncl = 38\ntck_ps = 300\ntrc_ps = 9\n{key}_ps = {exact}"));
+            assert_eq!(number(&text, key), Some(ticks), "{key}: {exact} ps with a tick of 300 ps\n{text}");
+        }
+    }
+}
+
+/// "It should use `[[unknown]]` only for bytes that no key describes." Here every
+/// key has a value that no rule gives, so every line must come back.
+#[test]
+fn every_key_is_used() {
+    let shared = "name = \"A name\"\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1250\nvddq_mv = 1300\nvpp_mv = 1850\n\
+        vmc_mv = 1200\ntck_ps = 331\ntaa_ps = 12601\ntrcd_ps = 12602\ntrp_ps = 12603\ntras_ps = 25804\ntrc_ps = 38405\ntwr_ps = 30006\n\
+        trfc1_ns = 307\ntrfc2_ns = 168\ntrfcsb_ns = 139\ntrrd_l_ps = 5010\ntccd_l_ps = 5011\ntccd_l_wr_ps = 20012\ntccd_l_wr2_ps = 10013\n\
+        tfaw_ps = 13314\ntccd_l_wtr_ps = 10015\ntccd_s_wtr_ps = 2516\ntrtp_ps = 7517\ncommand_rate = 1\nboost = 18\ncl_list = [36, 38, 40]\n";
+    let file = format!("ofp = \"0.1\"\n[[profile]]\n{shared}[profile.xmp]\nfine = true\n[xmp]\npmic = [0x12, 0x34]\npad = 0\n[expo]\nrevision = \"1.1\"\n");
+    let mut card = [1; 1024];
+    card[2] = 0x12;
+    seal(&mut card[..512]);
+    write(&file, &mut card).unwrap();
+    let mut text = String::new();
+    assert_eq!(read(&card, &mut text), Ok(0), "{text}");
+    let lines = |text: &str| text.lines().filter(|l| !l.is_empty()).map(String::from).collect::<Vec<_>>();
+    assert_eq!(lines(&text), lines(&file));
 }

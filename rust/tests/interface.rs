@@ -12,6 +12,7 @@ const _: fn(&mut [u8]) = ofp::seal;
 const _: fn(&[u8]) -> u16 = ofp::crc16;
 const _: fn(&[u8], usize) -> u16 = ofp::get16;
 const _: u8 = ofp::volts(1250);
+const _: Seal = Seal { calculated: 0, stored: 0 };
 
 #[test]
 fn numbers() {
