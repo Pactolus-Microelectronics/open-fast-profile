@@ -34,7 +34,7 @@ compiles into the bytes that motherboards already read.
 | | |
 | --- | --- |
 | [`SPEC.md`](SPEC.md) | The format, and every byte that it becomes. Version 0.1, a draft |
-| [`suite/`](suite/) | 142 test cases that any tool can run |
+| [`suite/`](suite/) | 152 test cases that any tool can run |
 | [`ofp.py`](ofp.py) | A readable implementation. Python 3.9 or newer, no packages needed. Its first version was written from the specification text alone |
 | [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies, small enough for a microcontroller |
 | [`tools/difftest.py`](tools/difftest.py) | Compares tools on random files and cards |
