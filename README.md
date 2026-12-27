@@ -103,8 +103,9 @@ Please don't send anything that you know from a confidential specification.
 | Part | Licence |
 | --- | --- |
 | `SPEC.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| All code: `ofp.py`, `rust/`, `tools/`, `suite/run.py` | Apache 2.0, see [`LICENSE`](LICENSE) |
-| Test cases and examples | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| All code: `ofp.py`, `rust/`, `c/`, `tools/`, `suite/run.py` | Apache 2.0, see [`LICENSE`](LICENSE) |
+| Test cases and examples, except the next line | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| Bytes of a real card in the suite, above all case 02 | MIT, copyright Ubihazard, see [`LICENSES/MIT-ubihazard.txt`](LICENSES/MIT-ubihazard.txt) |
 
 Everybody may implement OFP, also in closed products. Please say "conforms to OFP 0.1" only if your
 tool passes the whole suite. The bytes behind write case 02 were first published by
