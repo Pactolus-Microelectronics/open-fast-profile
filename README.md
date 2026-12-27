@@ -105,19 +105,19 @@ The second line lets it compete with ours on random files and cards. That takes 
 **You can repeat this:**
 
 - Both tools, in Rust and in Python, pass all cases of the suite.
-- They gave the same answer on 10,000 random files and 4,000 random cards on 27 December 2026. Most of
-  these are damaged on purpose and must be refused. [Run the comparison yourself](CONTRIBUTING.md#change-the-code);
-  every seed gives other files.
+- At commit `e98af02` they gave the same answer on 10,000 random files and 4,000 random cards: seeds 101
+  to 104, each with `--files 2500 --cards 1000`. Most of these are damaged on purpose and must be refused.
+  [CONTRIBUTING](CONTRIBUTING.md#change-the-code) shows how to run the comparison.
   One difference is known, and this run can't show it: with a control character in a comment, the
   Python tool refuses the file and the Rust tool accepts it.
 - One real product, the TEAMGROUP kit [below](#check-our-claim): every byte, without any `[[unknown]]`.
 
-**You can't repeat this, because we have no permission to publish the dumps:**
+**You can't repeat this.** We have dumps of six products with a fast profile. One is the public one below.
+The other five are private, and we have no permission to publish them:
 
-- Dumps of five more products became an OFP file and came back byte for byte: TEAMGROUP 8000, GeIL
-  8000, Corsair 5600, Crucial 5600 and G.Skill 6000. That alone proves little, because a file can
-  carry unexplained bytes in `[[unknown]]`. The honest number is how many it needed: **0 to 3 of 320
-  bytes** per card.
+- The five became an OFP file and came back byte for byte: TEAMGROUP 8000, GeIL 8000, Corsair 5600,
+  Crucial 5600 and G.Skill 6000. That alone proves little, because a file can carry unexplained bytes
+  in `[[unknown]]`. The honest number is how many it needed: **0 to 3 of 320 bytes** per card.
 - The few numbers of a profile, as in the file above, give all 320 bytes on the TEAMGROUP 8000 too.
   On the other four products they give 223 to 293 of 320, because those makers chose some finer
   values themselves.
@@ -132,7 +132,7 @@ The second line lets it compete with ours on random files and cards. That takes 
 ### Check our claim
 
 The project [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) published two dumps
-of a TEAMGROUP T-Create Expert DDR5-6000 kit. Get them into this folder:
+of a TEAMGROUP T-Create Expert DDR5-6000 kit. We use one of them. Get them into this folder:
 
 ```
 git clone https://github.com/ubihazard/ddr5-spd-recovery
@@ -152,8 +152,9 @@ took those numbers from the dump.
 
 ## How it was made
 
-Both tools were made with AI help (Claude). Two tools from the same source can share a mistake. A
-third one, by a person who has never seen the first two, would be a better proof.
+The specification, the test suite, both tools and these texts were made with AI help (Claude). Things from
+the same source can share a mistake. A third tool, by a person who has never seen the first two, would be a
+better proof.
 
 The byte positions come from open-source projects, above all
 [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor), and from the dumps. We used no confidential
