@@ -21,9 +21,13 @@ from run import load  # noqa: E402
 
 
 def main():
-    tool = shutil.which(os.path.abspath(sys.argv[1])) if len(sys.argv) == 2 else None  # finds ofp.exe on Windows
-    if not tool:
+    if len(sys.argv) != 2:
         sys.exit(__doc__)
+    tool = os.path.abspath(sys.argv[1])
+    if not os.path.isfile(tool):
+        tool += ".exe"  # Windows
+    if not os.path.isfile(tool):
+        sys.exit(f"there is no program {sys.argv[1]}")
     readme = (ROOT / "README.md").read_text("utf-8")
     blocks = re.findall(r"^```(?:sh|bash|shell|console)\n(.*?)^```", readme, re.M | re.S)
     if not blocks:
