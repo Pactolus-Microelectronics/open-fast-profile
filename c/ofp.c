@@ -482,21 +482,25 @@ static enum ofp_result build(const struct settings_file *file, const uint8_t *ca
 struct parser {
     const uint8_t *at, *end; /* the rest of the current line, without its line break */
     struct settings_file *file;
-    enum table table;           /* where the current line stands */
+    enum ofp_result why;      /* the reason of a refusal, set by fail() */
+    enum table table;         /* where the current line stands */
     bool seen_version;
     bool seen_table[TABLE_COUNT];
     bool seen_key[KEY_COUNT]; /* in this table */
-    uint32_t unknown_at;      /* the current [[unknown]]; its two keys can come in any order */
-    uint8_t unknown_bytes[LIST_MAX];
-    size_t unknown_size;
+    /* The last value of each kind. At its end, [[unknown]] finds "at" and "bytes" still here. */
+    uint32_t number; /* a truth value is 0 or 1 */
+    const uint8_t *text;
+    size_t text_size;
+    uint8_t list[LIST_MAX]; /* no key allows a number above 255 in a list */
+    size_t list_size;
 };
 
-struct value {
-    uint32_t number;     /* NUMBER and TRUTH */
-    const uint8_t *text; /* TEXT, inside the file */
-    size_t size;         /* of the text or of the list */
-    uint8_t list[LIST_MAX]; /* LIST; no key allows a number above 255 in a list */
-};
+/* All functions of the parser return false after a refusal, so they can be joined with &&. */
+static bool fail(struct parser *p, enum ofp_result why)
+{
+    p->why = why;
+    return false;
+}
 
 static void skip_blanks(struct parser *p)
 {
@@ -530,48 +534,40 @@ static bool equals(const uint8_t *text, size_t size, const char *word)
  */
 static size_t text_character(const uint8_t *at, const uint8_t *end)
 {
-    uint32_t c = *at, least;
-    size_t size;
-
-    if (c < 0x80)
+    static const uint32_t least[5] = { 0, 0, 0x80, 0x800, 0x10000 }; /* that needs 2, 3, 4 bytes */
+    uint32_t c = *at;
+    size_t size = c < 0x80             ? 1
+                  : (c & 0xE0) == 0xC0 ? 2
+                  : (c & 0xF0) == 0xE0 ? 3
+                  : (c & 0xF8) == 0xF0 ? 4
+                                       : 0;
+    if (size == 1)
         return c == '\t' || (c >= 0x20 && c != 0x7F) ? 1 : 0;
-    if ((c & 0xE0) == 0xC0) {
-        size = 2, c &= 0x1F, least = 0x80;
-    } else if ((c & 0xF0) == 0xE0) {
-        size = 3, c &= 0x0F, least = 0x800;
-    } else if ((c & 0xF8) == 0xF0) {
-        size = 4, c &= 0x07, least = 0x10000;
-    } else {
+    if (size == 0 || (size_t)(end - at) < size)
         return 0;
-    }
-    if ((size_t)(end - at) < size)
-        return 0;
+    c &= 0x7Fu >> size;
     for (size_t i = 1; i < size; i++) {
         if ((at[i] & 0xC0) != 0x80)
             return 0;
         c = c << 6 | (at[i] & 0x3Fu);
     }
     /* too long a spelling, half of a UTF-16 pair, or past the end of Unicode */
-    if (c < least || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF)
-        return 0;
-    return size;
+    return c < least[size] || (c >= 0xD800 && c <= 0xDFFF) || c > 0x10FFFF ? 0 : size;
 }
 
 /* After an item only blanks and a comment may follow. */
-static enum ofp_result end_of_line(struct parser *p)
+static bool end_of_line(struct parser *p)
 {
     skip_blanks(p);
-    if (p->at == p->end)
-        return OFP_DONE;
-    if (*p->at != '#')
-        return OFP_FILE_FORM;
+    if (p->at < p->end && *p->at != '#')
+        return fail(p, OFP_FILE_FORM);
     while (p->at < p->end) {
         size_t size = text_character(p->at, p->end);
         if (size == 0)
-            return OFP_FILE_COMMENT;
+            return fail(p, OFP_FILE_COMMENT);
         p->at += size;
     }
-    return OFP_DONE;
+    return true;
 }
 
 /* The value of a digit, or 16 if it is none. */
@@ -590,7 +586,7 @@ static uint32_t digit(uint8_t c)
  * A whole number, checked against the range of its key. "No leading zeros" is about decimal
  * numbers: 0x020 is fine, as in TOML.
  */
-static enum ofp_result read_number(struct parser *p, const struct key_rule *rule, uint32_t *number)
+static bool read_number(struct parser *p, const struct key_rule *rule, uint32_t *number)
 {
     uint32_t base = take(p, "0x") ? 16 : 10;
     const uint8_t *first = p->at;
@@ -599,15 +595,15 @@ static enum ofp_result read_number(struct parser *p, const struct key_rule *rule
     for (; p->at < p->end && digit(*p->at) < base; p->at++) {
         uint32_t d = digit(*p->at);
         if (n > (UINT32_MAX - d) / base)
-            return OFP_FILE_RANGE;
+            return fail(p, OFP_FILE_RANGE);
         n = n * base + d;
     }
     if (p->at == first || (base == 10 && *first == '0' && p->at - first > 1))
-        return OFP_FILE_VALUE;
+        return fail(p, OFP_FILE_VALUE);
     if (n < rule->min || n > rule->max || (n - rule->min) % rule->step != 0)
-        return OFP_FILE_RANGE;
+        return fail(p, OFP_FILE_RANGE);
     *number = n;
-    return OFP_DONE;
+    return true;
 }
 
 /* Printable ASCII, without the two characters " and \. */
@@ -616,198 +612,175 @@ static bool is_text(uint8_t c)
     return c >= 0x20 && c <= 0x7E && c != '"' && c != '\\';
 }
 
-static enum ofp_result read_text(struct parser *p, struct value *value)
+static bool read_text(struct parser *p)
 {
     if (!take(p, "\""))
-        return OFP_FILE_VALUE;
-    value->text = p->at;
+        return fail(p, OFP_FILE_VALUE);
+    p->text = p->at;
     while (p->at < p->end && is_text(*p->at))
         p->at++;
-    value->size = (size_t)(p->at - value->text);
-    return take(p, "\"") ? OFP_DONE : OFP_FILE_VALUE;
+    p->text_size = (size_t)(p->at - p->text);
+    return take(p, "\"") || fail(p, OFP_FILE_VALUE);
 }
 
-static enum ofp_result read_list(struct parser *p, const struct key_rule *rule, struct value *value)
+static bool read_list(struct parser *p, const struct key_rule *rule)
 {
+    uint32_t number;
+    p->list_size = 0;
     if (!take(p, "["))
-        return OFP_FILE_VALUE;
+        return fail(p, OFP_FILE_VALUE);
     do {
-        uint32_t number = 0;
         skip_blanks(p);
-        enum ofp_result result = read_number(p, rule, &number);
-        if (result != OFP_DONE)
-            return result;
-        if (value->size == LIST_MAX)
-            return OFP_FILE_RANGE;
-        value->list[value->size++] = (uint8_t)number;
+        if (!read_number(p, rule, &number))
+            return false;
+        if (p->list_size == LIST_MAX)
+            return fail(p, OFP_FILE_RANGE);
+        p->list[p->list_size++] = (uint8_t)number;
         skip_blanks(p);
     } while (take(p, ","));
-    return take(p, "]") ? OFP_DONE : OFP_FILE_VALUE;
+    return take(p, "]") || fail(p, OFP_FILE_VALUE);
 }
 
-static enum ofp_result read_value(struct parser *p, const struct key_rule *rule,
-                                  struct value *value)
+static bool read_value(struct parser *p, const struct key_rule *rule)
 {
-    clear(value, sizeof *value);
     switch (rule->kind) {
-    case NUMBER:
-        return read_number(p, rule, &value->number);
-    case TRUTH:
-        value->number = take(p, "true");
-        return value->number || take(p, "false") ? OFP_DONE : OFP_FILE_VALUE;
-    case TEXT:
-        return read_text(p, value);
-    default:
-        return read_list(p, rule, value);
+    case NUMBER: return read_number(p, rule, &p->number);
+    case TEXT: return read_text(p);
+    case LIST: return read_list(p, rule);
+    default: /* TRUTH */
+        p->number = take(p, "true");
+        return p->number || take(p, "false") || fail(p, OFP_FILE_VALUE);
     }
 }
 
-/* Puts a value into the settings, and checks what a range in key_rules can't say. */
-static enum ofp_result store(struct parser *p, enum key key, const struct value *value)
+static void store_setting(struct parser *p, enum key key)
+{
+    struct profile *profile = &p->file->profile[p->file->profiles - 1];
+    struct settings *to = p->table == PROFILE       ? &profile->shared
+                          : p->table == PROFILE_XMP ? &profile->only[FORMAT_XMP]
+                                                    : &profile->only[FORMAT_EXPO];
+    to->has[key] = true;
+    if (key != CL_LIST)
+        to->value[key] = p->number;
+    for (size_t i = 0; key == CL_LIST && i < p->list_size; i++)
+        set_cl_bit(to->cl_bits, p->list[i]);
+}
+
+/* Stores a value, and checks what a range in key_rules can't say. */
+static bool store(struct parser *p, enum key key)
 {
     struct settings_file *file = p->file;
-    const uint8_t *text = value->text;
-    size_t size = value->size;
-
-    if (key < NAME) {
-        struct profile *profile = &file->profile[file->profiles - 1];
-        struct settings *to = p->table == PROFILE       ? &profile->shared
-                              : p->table == PROFILE_XMP ? &profile->only[FORMAT_XMP]
-                                                        : &profile->only[FORMAT_EXPO];
-        to->has[key] = true;
-        to->value[key] = value->number;
-        for (size_t i = 0; key == CL_LIST && i < size; i++)
-            set_cl_bit(to->cl_bits, value->list[i]);
-        return OFP_DONE;
-    }
+    const uint8_t *text = p->text;
+    size_t size = p->text_size;
+    bool good = true, both;
 
     switch (key) {
-    case NAME: {
-        struct profile *profile = &file->profile[file->profiles - 1];
-        if (size > NAME_SIZE)
-            return OFP_FILE_RANGE;
-        for (size_t i = 0; i < size; i++)
-            profile->name[i] = text[i];
-        profile->name_size = (uint8_t)size;
-        return OFP_DONE;
-    }
+    case NAME:
+        good = size <= NAME_SIZE;
+        for (size_t i = 0; good && i < size; i++)
+            file->profile[file->profiles - 1].name[i] = text[i];
+        file->profile[file->profiles - 1].name_size = (uint8_t)(good ? size : 0);
+        break;
     case VERSION:
-        return equals(text, size, "0.1") ? OFP_DONE : OFP_FILE_VERSION;
-    case FORMATS: {
-        bool both = equals(text, size, "xmp+expo");
+        return equals(text, size, "0.1") || fail(p, OFP_FILE_VERSION);
+    case FORMATS:
+        both = equals(text, size, "xmp+expo");
         file->wants[FORMAT_XMP] = both || equals(text, size, "xmp");
         file->wants[FORMAT_EXPO] = both || equals(text, size, "expo");
-        return file->wants[FORMAT_XMP] || file->wants[FORMAT_EXPO] ? OFP_DONE : OFP_FILE_RANGE;
-    }
+        good = file->wants[FORMAT_XMP] || file->wants[FORMAT_EXPO];
+        break;
     case PMIC:
-        if (size != 2)
-            return OFP_FILE_RANGE;
-        file->has_pmic = true;
-        file->pmic[0] = value->list[0];
-        file->pmic[1] = value->list[1];
-        return OFP_DONE;
+        good = file->has_pmic = p->list_size == 2;
+        file->pmic[0] = p->list[0];
+        file->pmic[1] = p->list[1];
+        break;
     case PAD:
-        file->pad = (uint8_t)value->number;
-        return OFP_DONE;
+        file->pad = (uint8_t)p->number;
+        break;
     case REVISION:
-        if (size != 3 || digit(text[0]) > 9 || text[1] != '.' || digit(text[2]) > 9)
-            return OFP_FILE_RANGE;
-        file->revision = (uint8_t)(digit(text[0]) * 16 + digit(text[2]));
-        return OFP_DONE;
-    case AT:
-        p->unknown_at = value->number;
-        return OFP_DONE;
-    case BYTES:
-        for (size_t i = 0; i < size; i++)
-            p->unknown_bytes[i] = value->list[i];
-        p->unknown_size = size;
-        return OFP_DONE;
+        good = size == 3 && digit(text[0]) <= 9 && text[1] == '.' && digit(text[2]) <= 9;
+        if (good)
+            file->revision = (uint8_t)(digit(text[0]) * 16 + digit(text[2]));
+        break;
     case KIND:
-        return equals(text, size, "label") || equals(text, size, "report")
-                       || equals(text, size, "card") || equals(text, size, "measured")
-                   ? OFP_DONE
-                   : OFP_FILE_RANGE;
-    default: /* free text in [evidence] never changes a byte (section 3.6) */
-        return OFP_DONE;
+        good = equals(text, size, "label") || equals(text, size, "report")
+               || equals(text, size, "card") || equals(text, size, "measured");
+        break;
+    default:
+        /* AT and BYTES wait for close_table(). Free text never changes a byte (section 3.6). */
+        if (key < SETTING_COUNT)
+            store_setting(p, key);
     }
+    return good || fail(p, OFP_FILE_RANGE);
 }
 
-static enum ofp_result read_key(struct parser *p)
+static bool read_key(struct parser *p)
 {
     const uint8_t *name = p->at;
     enum key key = 0;
-    struct value value;
-    enum ofp_result result;
 
-    while (p->at < p->end && ((*p->at >= 'a' && *p->at <= 'z') || *p->at == '_' || digit(*p->at) < 10))
+    while (p->at < p->end && *p->at != '=' && *p->at != ' ' && *p->at != '\t')
         p->at++;
     while (key < KEY_COUNT && !((key_rules[key].tables & IN(p->table)) != 0
                                 && equals(name, (size_t)(p->at - name), key_rules[key].name)))
         key++;
     /* Section 3.1: nothing but comments and empty lines may stand before the version. */
     if (!p->seen_version && key != VERSION)
-        return OFP_FILE_VERSION;
+        return fail(p, OFP_FILE_VERSION);
     if (key == KEY_COUNT)
-        return OFP_FILE_KEY;
+        return fail(p, OFP_FILE_KEY);
     if (p->seen_key[key])
-        return OFP_FILE_KEY_TWICE;
-    p->seen_key[key] = true;
-    p->seen_version = true;
+        return fail(p, OFP_FILE_KEY_TWICE);
+    p->seen_key[key] = p->seen_version = true;
 
     skip_blanks(p);
     if (!take(p, "="))
-        return OFP_FILE_FORM;
+        return fail(p, OFP_FILE_FORM);
     skip_blanks(p);
-    result = read_value(p, &key_rules[key], &value);
-    if (result == OFP_DONE)
-        result = store(p, key, &value);
-    return result == OFP_DONE ? end_of_line(p) : result;
+    return read_value(p, &key_rules[key]) && store(p, key) && end_of_line(p);
 }
 
 /* At the end of a table: is it complete? A finished [[unknown]] goes into the layer. */
-static enum ofp_result close_table(struct parser *p)
+static bool close_table(struct parser *p)
 {
     if (p->table == EVIDENCE && !p->seen_key[KIND])
-        return OFP_FILE_KEY_MISSING;
+        return fail(p, OFP_FILE_KEY_MISSING);
     if (p->table != UNKNOWN)
-        return OFP_DONE;
+        return true;
     if (!p->seen_key[AT] || !p->seen_key[BYTES])
-        return OFP_FILE_KEY_MISSING;
-    for (size_t i = 0; i < p->unknown_size; i++) {
-        uint32_t position = p->unknown_at + (uint32_t)i;
+        return fail(p, OFP_FILE_KEY_MISSING);
+    for (size_t i = 0; i < p->list_size; i++) {
+        uint32_t position = p->number + (uint32_t)i;
         if (position >= AREA_END || is_checksum(position) || is_voltage(position))
-            return OFP_FILE_UNKNOWN;
+            return fail(p, OFP_FILE_UNKNOWN);
         p->file->has_unknown[IN_AREA(position)] = true;
-        p->file->unknown[IN_AREA(position)] = p->unknown_bytes[i];
+        p->file->unknown[IN_AREA(position)] = p->list[i];
     }
-    return OFP_DONE;
+    return true;
 }
 
-static enum ofp_result read_header(struct parser *p)
+static bool read_header(struct parser *p)
 {
     enum table table = PROFILE;
-    enum ofp_result result;
 
     if (!p->seen_version)
-        return OFP_FILE_VERSION;
+        return fail(p, OFP_FILE_VERSION);
     while (table < TABLE_COUNT && !take(p, headers[table]))
         table++;
     if (table == TABLE_COUNT)
-        return OFP_FILE_TABLE;
-    result = close_table(p);
-    if (result != OFP_DONE)
-        return result;
+        return fail(p, OFP_FILE_TABLE);
+    if (!close_table(p))
+        return false;
 
     if (table == PROFILE) {
         if (p->file->profiles == 2)
-            return OFP_FILE_PROFILES;
+            return fail(p, OFP_FILE_PROFILES);
         p->file->profiles++;
-        p->seen_table[PROFILE_XMP] = false; /* these two may come again */
-        p->seen_table[PROFILE_EXPO] = false;
+        p->seen_table[PROFILE_XMP] = p->seen_table[PROFILE_EXPO] = false; /* they may come again */
     } else if ((table == PROFILE_XMP || table == PROFILE_EXPO) && p->file->profiles == 0) {
-        return OFP_FILE_TABLE_ALONE;
+        return fail(p, OFP_FILE_TABLE_ALONE);
     } else if (table != UNKNOWN && p->seen_table[table]) {
-        return OFP_FILE_TABLE_TWICE;
+        return fail(p, OFP_FILE_TABLE_TWICE);
     }
     p->seen_table[table] = true;
     p->table = table;
@@ -820,38 +793,31 @@ static enum ofp_result parse(const uint8_t *text, size_t size, struct settings_f
 {
     struct parser p;
     size_t next = 0;
-    enum ofp_result result = OFP_DONE;
 
-    clear(&p, sizeof p);
+    clear(&p, sizeof p); /* so p.table is TOP and p.why is OFP_DONE */
     p.file = file;
-    p.table = TOP;
     start_file(file);
     for (*line = 1; next < size; (*line)++) {
-        p.at = p.end = text + next;
+        p.at = text + next;
         while (next < size && text[next] != '\n')
             next++;
         p.end = text + next;
-        if (next < size) {
-            next++;
-            if (p.end > p.at && p.end[-1] == '\r') /* CR LF; a CR alone ends no line */
-                p.end--;
-        }
+        if (next < size && p.end > p.at && p.end[-1] == '\r')
+            p.end--; /* CR LF; a CR alone ends no line */
+        next += next < size;
         skip_blanks(&p);
-        if (p.at == p.end || *p.at == '#')
-            result = end_of_line(&p);
-        else if (*p.at == '[')
-            result = read_header(&p);
-        else
-            result = read_key(&p);
-        if (result != OFP_DONE)
-            return result;
+        if (!(p.at == p.end || *p.at == '#' ? end_of_line(&p)
+              : *p.at == '['                ? read_header(&p)
+                                            : read_key(&p)))
+            return p.why;
     }
     *line = 0;
     if (!p.seen_version)
         return OFP_FILE_VERSION;
     if (file->profiles == 0)
         return OFP_FILE_PROFILES;
-    return close_table(&p);
+    close_table(&p);
+    return p.why;
 }
 
 /* ---- 8. Describing a card (section 5) -------------------------------------------------------- */
@@ -1086,47 +1052,57 @@ struct printer {
     bool full;
 };
 
-static void print_bytes(struct printer *out, const uint8_t *bytes, size_t size)
+static void print_byte(struct printer *out, uint8_t byte)
 {
-    for (size_t i = 0; i < size; i++) {
-        if (out->size == out->max) {
-            out->full = true;
-            return;
-        }
-        out->to[out->size++] = bytes[i];
-    }
+    if (out->size < out->max)
+        out->to[out->size++] = byte;
+    else
+        out->full = true;
 }
 
 static void print(struct printer *out, const char *text)
 {
-    for (; *text != '\0'; text++) {
-        uint8_t c = (uint8_t)*text;
-        print_bytes(out, &c, 1);
-    }
+    for (; *text != '\0'; text++)
+        print_byte(out, (uint8_t)*text);
 }
 
-static void print_number(struct printer *out, uint32_t number)
+/* Base 10, or base 16 with "0x" and two digits, as people write bytes. */
+static void print_number(struct printer *out, uint32_t number, uint32_t base)
 {
-    uint8_t digits[10]; /* 4294967295 has ten */
-    size_t first = sizeof digits;
+    char digits[11]; /* 4294967295 has ten, and a zero byte follows */
+    size_t first = 10;
+    digits[first] = '\0';
     do {
-        digits[--first] = (uint8_t)('0' + number % 10);
-        number /= 10;
-    } while (number != 0);
-    print_bytes(out, digits + first, sizeof digits - first);
-}
-
-static void print_hex(struct printer *out, uint8_t byte)
-{
-    static const char digits[] = "0123456789ABCDEF";
-    uint8_t text[4] = { '0', 'x', (uint8_t)digits[byte >> 4], (uint8_t)digits[byte & 15] };
-    print_bytes(out, text, 4);
+        digits[--first] = "0123456789ABCDEF"[number % base];
+        number /= base;
+    } while (number != 0 || (base == 16 && first == 9));
+    print(out, base == 16 ? "0x" : "");
+    print(out, digits + first);
 }
 
 static void print_key(struct printer *out, enum key key)
 {
     print(out, key_rules[key].name);
     print(out, " = ");
+}
+
+static void print_text(struct printer *out, enum key key, const uint8_t *text, size_t size)
+{
+    print_key(out, key);
+    print(out, "\"");
+    for (size_t i = 0; i < size; i++)
+        print_byte(out, text[i]);
+    print(out, "\"\n");
+}
+
+static void print_list(struct printer *out, enum key key, const uint8_t *list, size_t size)
+{
+    print_key(out, key);
+    for (size_t i = 0; i < size; i++) {
+        print(out, i == 0 ? "[" : ", ");
+        print_number(out, list[i], key == CL_LIST ? 10 : 16);
+    }
+    print(out, "]\n");
 }
 
 /* One table of a profile. An empty [profile.xmp] or [profile.expo] is left out. */
@@ -1142,43 +1118,21 @@ static void print_settings(struct printer *out, const struct settings *settings,
             print(out, "\n");
             open = true;
         }
-        print_key(out, key);
         if (key == CL_LIST) {
-            const char *before = "[";
-            for (uint32_t bit = 0; bit < 40; bit++) {
-                if ((settings->cl_bits[bit / 8] >> bit % 8 & 1) == 0)
-                    continue;
-                print(out, before);
-                print_number(out, 20 + 2 * bit);
-                before = ", ";
-            }
-            print(out, "]");
-        } else if (key_rules[key].kind == TRUTH) {
-            print(out, settings->value[key] ? "true" : "false");
-        } else {
-            print_number(out, settings->value[key]);
-        }
-        print(out, "\n");
-    }
-}
-
-static void print_unknown(struct printer *out, const struct settings_file *file)
-{
-    for (size_t i = 0; i < AREA_SIZE;) {
-        if (!file->has_unknown[i]) {
-            i++;
+            uint8_t list[40];
+            size_t size = 0;
+            for (uint8_t bit = 0; bit < 40; bit++)
+                if ((settings->cl_bits[bit / 8] >> bit % 8 & 1) != 0)
+                    list[size++] = (uint8_t)(20 + 2 * bit);
+            print_list(out, key, list, size);
             continue;
         }
-        print(out, "\n[[unknown]]\n");
-        print_key(out, AT);
-        print_number(out, AREA + (uint32_t)i);
+        print_key(out, key);
+        if (key_rules[key].kind == TRUTH)
+            print(out, settings->value[key] ? "true" : "false");
+        else
+            print_number(out, settings->value[key], 10);
         print(out, "\n");
-        print_key(out, BYTES);
-        for (size_t n = 0; n < LIST_MAX && i < AREA_SIZE && file->has_unknown[i]; n++, i++) {
-            print(out, n == 0 ? "[" : ", ");
-            print_hex(out, file->unknown[i]);
-        }
-        print(out, "]\n");
     }
 }
 
@@ -1193,12 +1147,8 @@ static void print_file(struct printer *out, const struct settings_file *file)
     for (unsigned n = 0; n < file->profiles; n++) {
         const struct profile *profile = &file->profile[n];
         print(out, "\n[[profile]]\n");
-        if (profile->name_size > 0) {
-            print_key(out, NAME);
-            print(out, "\"");
-            print_bytes(out, profile->name, profile->name_size);
-            print(out, "\"\n");
-        }
+        if (profile->name_size > 0)
+            print_text(out, NAME, profile->name, profile->name_size);
         print_settings(out, &profile->shared, PROFILE);
         print_settings(out, &profile->only[FORMAT_XMP], PROFILE_XMP);
         print_settings(out, &profile->only[FORMAT_EXPO], PROFILE_EXPO);
@@ -1206,24 +1156,30 @@ static void print_file(struct printer *out, const struct settings_file *file)
 
     if (file->has_pmic || file->pad != 32)
         print(out, "\n[xmp]\n");
-    if (file->has_pmic) {
-        print_key(out, PMIC);
-        print(out, "[");
-        print_hex(out, file->pmic[0]);
-        print(out, ", ");
-        print_hex(out, file->pmic[1]);
-        print(out, "]\n");
-    }
+    if (file->has_pmic)
+        print_list(out, PMIC, file->pmic, 2);
     if (file->pad != 32)
         print(out, "pad = 0\n");
     if (file->revision != 0x10) {
         uint8_t text[3] = { (uint8_t)('0' + (file->revision >> 4)), '.',
                             (uint8_t)('0' + (file->revision & 15)) };
-        print(out, "\n[expo]\nrevision = \"");
-        print_bytes(out, text, 3);
-        print(out, "\"\n");
+        print(out, "\n[expo]\n");
+        print_text(out, REVISION, text, 3);
     }
-    print_unknown(out, file);
+
+    for (size_t i = 0, size; i < AREA_SIZE; i += size + 1) {
+        for (size = 0; size < LIST_MAX && i + size < AREA_SIZE && file->has_unknown[i + size];)
+            size++;
+        if (size == 0)
+            continue;
+        print(out, "\n[[unknown]]\n");
+        print_key(out, AT);
+        print_number(out, AREA + (uint32_t)i, 10);
+        print(out, "\n");
+        print_list(out, BYTES, file->unknown + i, size);
+        if (size == LIST_MAX)
+            size--; /* the next byte may be unknown too, so it must not be passed over */
+    }
 }
 
 /* ---- 10. The public functions ---------------------------------------------------------------- */
