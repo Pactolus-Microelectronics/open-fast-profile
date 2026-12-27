@@ -296,6 +296,7 @@ export function whyNot({ kind, line }, text, index) {
       if (code.startsWith('=')) return 'The key is missing. A line looks like cl = 38.';
       if (!code.includes('=')) return 'This line needs a key, an equals sign and a value, like cl = 38.';
       if (/^["']/.test(code)) return 'A key stands without quotes.';
+      if (!/^\w+\s*=/.test(code)) return 'A key is one word of letters, digits and _, like speed.';
       const value = code.slice(code.indexOf('=') + 1).trim();
       if (!value) return 'The value is missing.';
       if (/^[+-]/.test(value)) return 'Numbers have no sign.';
@@ -303,10 +304,12 @@ export function whyNot({ kind, line }, text, index) {
       if (/^\d+_/.test(value)) return 'Numbers are written without _.';
       if (/^0\d/.test(value)) return 'A number can\'t start with 0.';
       if (value.startsWith('"')) return 'Text stands between two quotes, and holds only plain letters, digits and signs, without \\.';
+      if (/,\s*]$/.test(value)) return 'No comma stands after the last number of a list.';
       if (value.startsWith('[')) return 'A list holds 1 to 64 whole numbers, like [36, 38, 40].';
       if (value.startsWith("'")) return 'Text stands between double quotes, like "0.1".';
       if (/^(true|false)$/i.test(value)) return 'true and false are written in small letters.';
-      if (/^(\d+|0x[\da-f]+)$/i.test(value)) return 'This number is too large.';
+      if (/^0X/.test(value)) return 'A hexadecimal number starts with 0x, with a small x.';
+      if (/^(\d+|0x[\da-fA-F]+)$/.test(value)) return 'This number is too large.';
       if (value === '0x') return 'After 0x come the digits 0 to 9 and A to F, like 0x1F.';
       return 'This isn\'t a whole number, a text in quotes, true, false or a list.';
     }

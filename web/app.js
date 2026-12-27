@@ -505,17 +505,25 @@ function settle() {
   area.blur();
   area.focus({ preventScroll: true });
 }
-/* The clipboard always holds the real text. Without a hidden character in it, the browser does all of this itself. */
-area.addEventListener('paste', e => {
-  const text = e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n'), shown = signs.show(text);
-  if (shown === text) return;
-  e.preventDefault();
+/** Many lines at once. The browser reports every single one, and the page would draw everything each time. Once at the end is enough. */
+function insert(text) {
   if (lineCount(text) > TEXT_LINES) return say('This text has more than 2,000 lines, so it is no OFP file. Nothing has changed.', { bad: true });
-  // The browser reports every line of it, and the page would draw everything each time. Once at the end is enough.
   pasting = true;
-  document.execCommand('insertText', false, shown);
+  document.execCommand('insertText', false, signs.show(text));
   pasting = false;
   typed();
+}
+/* The clipboard always holds the real text. Without a hidden character in it, the browser does all of this itself. */
+area.addEventListener('paste', e => {
+  const text = e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n');
+  if (signs.show(text) !== text) { e.preventDefault(); insert(text); }
+});
+// The keyboard of a phone can hold a clipboard of its own. Its text comes without a paste. The browser holds back
+// the reports until this event is over, so the text goes in after it.
+area.addEventListener('beforeinput', e => {
+  if (pasting || e.inputType !== 'insertText' || !e.data?.includes('\n')) return;
+  e.preventDefault();
+  setTimeout(insert, 0, e.data.replaceAll('\r\n', '\n'));
 });
 for (const kind of ['copy', 'cut', 'dragstart']) area.addEventListener(kind, e => {
   const shown = area.value.slice(area.selectionStart, area.selectionEnd), text = signs.read(shown);

@@ -987,6 +987,23 @@ const cases = {
     assert.equal(await text(page), example);
   },
 
+  async 'a long text from a phone\'s own clipboard doesn\'t freeze the page'(open) {
+    // Such a keyboard types the whole text at once, without a paste. The browser then reports every line of it.
+    for (const last of ['# b\u00A0c', '# b c']) {
+      const page = await open(), long = evil + '# a\n'.repeat(400) + last;
+      await page.click('#file'); await page.keyboard.press('Control+A');
+      const since = Date.now();
+      await page.keyboard.insertText(long);
+      await page.evaluate(() => new Promise(done => requestAnimationFrame(() => setTimeout(done))));
+      assert.ok(Date.now() - since < 2500, `400 lines took ${Date.now() - since} ms`);
+      await right(page, tool(evil));
+      assert.equal((await download(page, '#savefile')).body.toString(), long);
+      await page.click('#file'); await page.keyboard.press('Control+Z');
+      assert.equal(await text(page), example, 'one Ctrl+Z takes it back');
+      await page.context().close();
+    }
+  },
+
   async 'the licence of the card\'s bytes comes with the page'(open) {
     const page = await open(), link = page.locator('footer a[href="MIT-ubihazard.txt"]');
     assert.match(await link.locator('..').innerText(), /40 bytes of the example card.*MIT licence/s);

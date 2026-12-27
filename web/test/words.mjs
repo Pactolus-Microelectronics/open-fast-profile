@@ -159,6 +159,7 @@ const refused = {
   '= 3': /key is missing/, 'cl =': /value is missing/, 'cl = 0x1FFFFFFFFF': /too large/, 'cl = 99999999999': /too large/, 'cl = 0x': /0 to 9 and A to F/,
   'name = 5': /in quotes/, 'name = [1]': /in quotes/, 'name = "ABCDEFGHIJKLMNOPQ"': /up to 16 characters/, "name = 'KIT'": /double quotes/, 'fine = True': /small letters/,
   'cl = "38"': /without quotes/, 'cl = 37': /even number/, 'vdd_mv = 1.25': /whole numbers/, 'cl = 38 39': /isn't a whole number/, 'cl : 38': /equals sign/,
+  'cl = 0X20': /small x/, 'cl = 0XFFFFFFFFFF': /small x/, '- cl = 38': /A key/, 'c l = 38': /A key/, 'cl.x = 3': /A key/, 'c-l = 38': /A key/, 'cl_list = [32, 36,]': /last number/,
 };
 for (const [line, want] of Object.entries(refused)) {
   const text = `ofp = "0.1"\n[[profile]]\n${line}\nspeed = 6000\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100\n`, answer = ofp.write(new TextEncoder().encode(text), base);
