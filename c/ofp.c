@@ -24,9 +24,6 @@
 #define AREA_END (AREA + AREA_SIZE)
 #define IN_AREA(position) ((position) - AREA)
 
-#define XMP_HEADER 640u
-#define EXPO_BLOCK 832u
-
 #define NAME_SIZE 16u
 #define LIST_MAX 64u    /* section 3: a list has 1 to 64 numbers */
 #define TIMING_MAX 65535u /* every timing is stored as a 16-bit number */
@@ -134,8 +131,8 @@ static const struct key_rule key_rules[KEY_COUNT] = {
 
 enum format { FORMAT_XMP, FORMAT_EXPO, FORMAT_COUNT };
 
-/* COPY is a byte of the card's public half. It belongs to the finer timing before it. */
-enum form { VOLTAGE, SIXTEEN_BITS, BYTE, CL_BITS, COPY };
+/* U16 is a 16-bit number. COPY is a byte of the public half; it belongs to the finer timing before it. */
+enum form { VOLTAGE, U16, BYTE, CL_BITS, COPY };
 
 struct field {
     uint8_t position; /* from the start of the profile */
@@ -145,41 +142,41 @@ struct field {
 
 static const struct field xmp_fields[] = {
     { 0, VOLTAGE, VPP }, { 1, VOLTAGE, VDD }, { 2, VOLTAGE, VDDQ }, { 4, VOLTAGE, VMC },
-    { 5, SIXTEEN_BITS, TCK_PS }, { 7, CL_BITS, CL_LIST },
-    { 13, SIXTEEN_BITS, TAA_PS }, { 15, SIXTEEN_BITS, TRCD_PS }, { 17, SIXTEEN_BITS, TRP_PS },
-    { 19, SIXTEEN_BITS, TRAS_PS }, { 21, SIXTEEN_BITS, TRC_PS }, { 23, SIXTEEN_BITS, TWR_PS },
-    { 25, SIXTEEN_BITS, TRFC1_NS }, { 27, SIXTEEN_BITS, TRFC2_NS }, { 29, SIXTEEN_BITS, TRFCSB_NS },
-    { 31, SIXTEEN_BITS, TRRD_L_PS }, { 33, COPY, 72 },
-    { 34, SIXTEEN_BITS, TCCD_L_WR_PS }, { 36, COPY, 78 },
-    { 37, SIXTEEN_BITS, TCCD_L_WR2_PS }, { 39, COPY, 81 },
-    { 40, SIXTEEN_BITS, TCCD_L_WTR_PS }, { 42, COPY, 87 },
-    { 43, SIXTEEN_BITS, TCCD_S_WTR_PS }, { 45, COPY, 90 },
-    { 46, SIXTEEN_BITS, TCCD_L_PS }, { 48, COPY, 75 },
-    { 49, SIXTEEN_BITS, TRTP_PS }, { 51, COPY, 93 },
-    { 52, SIXTEEN_BITS, TFAW_PS }, { 54, COPY, 84 },
+    { 5, U16, TCK_PS }, { 7, CL_BITS, CL_LIST },
+    { 13, U16, TAA_PS }, { 15, U16, TRCD_PS }, { 17, U16, TRP_PS }, { 19, U16, TRAS_PS },
+    { 21, U16, TRC_PS }, { 23, U16, TWR_PS }, { 25, U16, TRFC1_NS }, { 27, U16, TRFC2_NS },
+    { 29, U16, TRFCSB_NS },
+    { 31, U16, TRRD_L_PS }, { 33, COPY, 72 }, { 34, U16, TCCD_L_WR_PS }, { 36, COPY, 78 },
+    { 37, U16, TCCD_L_WR2_PS }, { 39, COPY, 81 }, { 40, U16, TCCD_L_WTR_PS }, { 42, COPY, 87 },
+    { 43, U16, TCCD_S_WTR_PS }, { 45, COPY, 90 }, { 46, U16, TCCD_L_PS }, { 48, COPY, 75 },
+    { 49, U16, TRTP_PS }, { 51, COPY, 93 }, { 52, U16, TFAW_PS }, { 54, COPY, 84 },
     { 59, BYTE, BOOST }, { 60, BYTE, COMMAND_RATE }
 };
 
 static const struct field expo_fields[] = {
     { 0, VOLTAGE, VDD }, { 1, VOLTAGE, VDDQ }, { 2, VOLTAGE, VPP },
-    { 4, SIXTEEN_BITS, TCK_PS },
-    { 6, SIXTEEN_BITS, TAA_PS }, { 8, SIXTEEN_BITS, TRCD_PS }, { 10, SIXTEEN_BITS, TRP_PS },
-    { 12, SIXTEEN_BITS, TRAS_PS }, { 14, SIXTEEN_BITS, TRC_PS }, { 16, SIXTEEN_BITS, TWR_PS },
-    { 18, SIXTEEN_BITS, TRFC1_NS }, { 20, SIXTEEN_BITS, TRFC2_NS }, { 22, SIXTEEN_BITS, TRFCSB_NS },
-    { 24, SIXTEEN_BITS, TRRD_L_PS }, { 26, SIXTEEN_BITS, TCCD_L_PS },
-    { 28, SIXTEEN_BITS, TCCD_L_WR_PS }, { 30, SIXTEEN_BITS, TCCD_L_WR2_PS },
-    { 32, SIXTEEN_BITS, TFAW_PS }, { 34, SIXTEEN_BITS, TCCD_L_WTR_PS },
-    { 36, SIXTEEN_BITS, TCCD_S_WTR_PS }, { 38, SIXTEEN_BITS, TRTP_PS }
+    { 4, U16, TCK_PS },
+    { 6, U16, TAA_PS }, { 8, U16, TRCD_PS }, { 10, U16, TRP_PS }, { 12, U16, TRAS_PS },
+    { 14, U16, TRC_PS }, { 16, U16, TWR_PS }, { 18, U16, TRFC1_NS }, { 20, U16, TRFC2_NS },
+    { 22, U16, TRFCSB_NS },
+    { 24, U16, TRRD_L_PS }, { 26, U16, TCCD_L_PS }, { 28, U16, TCCD_L_WR_PS },
+    { 30, U16, TCCD_L_WR2_PS }, { 32, U16, TFAW_PS }, { 34, U16, TCCD_L_WTR_PS },
+    { 36, U16, TCCD_S_WTR_PS }, { 38, U16, TRTP_PS }
 };
 
 static const struct layout {
     const struct field *fields;
     size_t count;
+    uint16_t header;     /* where the header begins on the card */
     uint16_t profile[2]; /* where profiles 1 and 2 begin on the card */
-    uint8_t tck_at;      /* the position of tck_ps: a profile is there if it isn't 0 */
+    uint8_t tck_at;      /* the position of tck_ps in a profile */
+    uint8_t letters[4];  /* the header begins with them */
+    uint8_t letter_count;
 } layouts[FORMAT_COUNT] = {
-    { xmp_fields, sizeof xmp_fields / sizeof xmp_fields[0], { 704, 768 }, 5 },
-    { expo_fields, sizeof expo_fields / sizeof expo_fields[0], { 842, 882 }, 4 }
+    { xmp_fields, sizeof xmp_fields / sizeof xmp_fields[0], 640, { 704, 768 }, 5,
+      { 0x0C, 0x4A, 0x30 }, 3 },
+    { expo_fields, sizeof expo_fields / sizeof expo_fields[0], 832, { 842, 882 }, 4,
+      { 'E', 'X', 'P', 'O' }, 4 }
 };
 
 /* ---- 3. The settings: what a file says, and nothing that the rules add ---------------------- */
@@ -398,7 +395,7 @@ static void put_profile(uint8_t *to, enum format format, const struct settings *
             continue;
         if (field->form == VOLTAGE)
             at[0] = voltage_to_byte(value);
-        else if (field->form == SIXTEEN_BITS)
+        else if (field->form == U16)
             put16(at, value);
         else if (field->form == CL_BITS)
             for (size_t n = 0; n < 5; n++)
@@ -408,23 +405,18 @@ static void put_profile(uint8_t *to, enum format format, const struct settings *
     }
 }
 
-/* Section 4.2, first table, without position 3. */
-static void build_xmp_header(uint8_t *to, const struct settings_file *file, const uint8_t *card)
+/* Section 4.2, first table, without the letters and position 3. */
+static void put_xmp_header(uint8_t *to, const struct settings_file *file, const uint8_t *card)
 {
-    static const uint8_t start[3] = { 0x0C, 0x4A, 0x30 };
-    static const uint8_t not_confirmed[3] = { 0x01, 0x03, 0x12 };
-    for (size_t i = 0; i < 3; i++) {
-        to[i] = start[i];
-        to[7 + i] = not_confirmed[i];
-    }
     to[5] = file->has_pmic ? file->pmic[0] : card[198];
     to[6] = file->has_pmic ? file->pmic[1] : card[199];
+    to[7] = 0x01; /* the meaning of these three isn't confirmed */
+    to[8] = 0x03;
+    to[9] = 0x12;
     for (unsigned n = 0; n < 3; n++) {
-        bool named = n < 2 && is_written(file, n, FORMAT_XMP);
+        size_t size = n < 2 && is_written(file, n, FORMAT_XMP) ? file->profile[n].name_size : 0;
         for (size_t i = 0; i < NAME_SIZE; i++)
-            to[14 + NAME_SIZE * n + i] = named && i < file->profile[n].name_size
-                                             ? file->profile[n].name[i]
-                                             : file->pad;
+            to[14 + NAME_SIZE * n + i] = i < size ? file->profile[n].name[i] : file->pad;
     }
 }
 
@@ -432,37 +424,39 @@ static void build_xmp_header(uint8_t *to, const struct settings_file *file, cons
 static enum ofp_result build(const struct settings_file *file, const uint8_t *card,
                              uint8_t area[AREA_SIZE])
 {
-    uint8_t *xmp = area + IN_AREA(XMP_HEADER), *expo = area + IN_AREA(EXPO_BLOCK);
-
     clear(area, AREA_SIZE);
-    if (file->wants[FORMAT_XMP])
-        build_xmp_header(xmp, file, card);
-    if (file->wants[FORMAT_EXPO]) {
-        for (size_t i = 0; i < 4; i++)
-            expo[i] = (uint8_t)"EXPO"[i];
-        expo[4] = file->revision;
-    }
-
     for (enum format format = 0; format < FORMAT_COUNT; format++) {
+        const struct layout *layout = &layouts[format];
+        uint8_t *header = area + IN_AREA(layout->header);
         bool any = false;
+
+        if (!file->wants[format])
+            continue;
+        for (size_t i = 0; i < layout->letter_count; i++)
+            header[i] = layout->letters[i];
+        if (format == FORMAT_XMP)
+            put_xmp_header(header, file, card);
+        else
+            header[4] = file->revision;
+
         for (unsigned n = 0; n < 2; n++) {
             struct settings settings;
             enum ofp_result result;
             if (!is_written(file, n, format))
                 continue;
+            any = true;
             result = resolve(&file->profile[n], format, card, &settings);
             if (result != OFP_DONE)
                 return result;
-            any = true;
-            put_profile(area + IN_AREA(layouts[format].profile[n]), format, &settings, card);
+            put_profile(area + IN_AREA(layout->profile[n]), format, &settings, card);
             if (format == FORMAT_XMP) {
-                xmp[3] |= n == 0 ? 1 : 2;
+                header[3] |= n == 0 ? 1 : 2;
             } else {
-                expo[5] |= n == 0 ? 0x03 : 0x30;
-                expo[6] |= settings.value[FINE] == 0 ? 0 : n == 0 ? 1 : 16;
+                header[5] |= n == 0 ? 0x03 : 0x30;
+                header[6] |= settings.value[FINE] == 0 ? 0 : n == 0 ? 1 : 16;
             }
         }
-        if (file->wants[format] && !any)
+        if (!any)
             return OFP_FILE_SKIPPED;
     }
 
@@ -865,7 +859,7 @@ static enum ofp_result take_profile(const uint8_t *from, enum format format, str
         const struct field *field = &layout->fields[i];
         const struct key_rule *rule;
         const uint8_t *at = from + field->position;
-        uint32_t value = field->form == SIXTEEN_BITS ? get16(at) : at[0];
+        uint32_t value = field->form == U16 ? get16(at) : at[0];
 
         if (field->form == COPY || is_finer(field->what))
             fine = fine || value != 0; /* section 5: true if any of its finer bytes isn't 0 */
@@ -974,18 +968,18 @@ static void take_names(const uint8_t *names, uint8_t pad, struct settings_file *
 /* Section 5: a profile is there if the letters of its format are, and its tck_ps isn't 0. */
 static bool is_there(const uint8_t *card, unsigned n, enum format format)
 {
-    const uint8_t *xmp = card + XMP_HEADER, *expo = card + EXPO_BLOCK;
-    bool letters = format == FORMAT_XMP
-                       ? xmp[0] == 0x0C && xmp[1] == 0x4A && xmp[2] == 0x30
-                       : expo[0] == 'E' && expo[1] == 'X' && expo[2] == 'P' && expo[3] == 'O';
-    return letters && get16(card + layouts[format].profile[n] + layouts[format].tck_at) != 0;
+    const struct layout *layout = &layouts[format];
+    for (size_t i = 0; i < layout->letter_count; i++)
+        if (card[layout->header + i] != layout->letters[i])
+            return false;
+    return get16(card + layout->profile[n] + layout->tck_at) != 0;
 }
 
 /* Everything of section 5 except the text itself. */
 static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
 {
-    const uint8_t *xmp = card + XMP_HEADER;
-    uint8_t revision = card[EXPO_BLOCK + 4], area[AREA_SIZE];
+    const uint8_t *xmp = card + layouts[FORMAT_XMP].header;
+    uint8_t revision = card[layouts[FORMAT_EXPO].header + 4], area[AREA_SIZE];
     unsigned wrong;
 
     start_file(file);
