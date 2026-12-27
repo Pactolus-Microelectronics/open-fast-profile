@@ -656,7 +656,9 @@ const cases = {
   async 'sentence: where a stranger starts, and what isn\'t covered'(open) {
     const page = await open(), footer = await page.textContent('footer');
     assert.match(await page.textContent('header'), /Start: open a dump of your own stick, or change a number\./);
-    for (const limit of [/XMP profile 3/, /user profiles/, /EXPO 1\.2/, /RDIMM/, /CUDIMM/]) assert.match(footer, limit);
+    await page.click('.cell[data-at="837"]');
+    assert.match(await page.textContent('#readout'), /bits 1 and 5/);
+    for (const limit of [/two bits in EXPO/, /XMP profile 3/, /user profiles/, /EXPO 1\.2/, /RDIMM/, /CUDIMM/]) assert.match(footer, limit);
     assert.ok(await page.locator('footer a[href$="SPEC.md#8-what-is-not-covered-yet"]').count());
   },
   async 'sentence: a stick may hold one format only'(open) {

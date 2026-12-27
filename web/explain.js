@@ -64,7 +64,7 @@ export function aboutByte(byte, { index, card, origins }) {
     case 'letters': return { ...out, value: f.format === 'xmp' ? '0C 4A 30' : `EXPO, letter “${'EXPO'[at]}”`, text: f.format === 'xmp' ? 'These three bytes say that XMP 3.0 starts here.' : 'These four letters say that EXPO starts here.' };
     case 'unconfirmed': return { ...out, value: 'Unexplained', text: 'Nobody has explained this byte in public. The specification writes 01 03 12 here, and says that other values exist.' };
     case 'checksum': return { ...out, value: 'Checksum', text: `CRC-16 of bytes ${f.block.at} to ${f.at - 1}, low byte first. It is calculated last, so any change in this block changes it too.` };
-    case 'profiles': return { ...out, value: 'Which profiles', text: `Says that this format holds profile ${and([0, 1].filter(n => index.written(n, f.format)).map(n => n + 1))}.` };
+    case 'profiles': return { ...out, value: 'Which profiles', text: `Says that this format holds profile ${and([0, 1].filter(n => index.written(n, f.format)).map(n => n + 1))}.${f.format === 'expo' ? ' Nobody has explained its bits 1 and 5.' : ''}` };
     case 'fineflags': {
       const with8 = [0, 1].filter(n => index.written(n, 'expo') && index.fine(n, 'expo')).map(n => n + 1);
       return { ...out, value: 'Finer timings', text: with8.length ? `Says that the eight finer timings are there for profile ${and(with8)}.` : 'Says that no profile has the eight finer timings.' };
