@@ -88,9 +88,13 @@ fn read_profile(p: &mut Profile, f: usize, table: usize, raw: &[u8], card: &[u8]
     let tck = get16(raw, clock).max(1);
     let mv = |b: u8| u32::from(b >> 5) * 1000 + u32::from(b & 31) * 50;
     if table == BOTH {
-        let speed = ((2_000_000 / u32::from(tck) + 50) / 100 * 100).clamp(3200, 12800);
+        // The multiple of 100 that gives this tick. If there is none, one that is near.
+        let gives_tck = (32..=128).map(|s| s * 100).find(|s| 2_000_000 / s == u32::from(tck));
+        let speed = gives_tck.unwrap_or(((2_000_000 / u32::from(tck) + 50) / 100 * 100).clamp(3200, 12800));
         let ticks = |i: usize| (u32::from(get16(raw, times + 2 * i)) + u32::from(tck) / 2) / u32::from(tck);
-        let base = [speed, (ticks(0) / 2 * 2).clamp(20, 98), ticks(1).clamp(1, 999), ticks(2).clamp(1, 999), ticks(3).clamp(1, 999), mv(byte(volt[0])).clamp(1000, 1500)];
+        // The nearest even number, and the lower one if two are as near.
+        let cl = (u32::from(get16(raw, times)) + u32::from(tck) - 1) / (2 * u32::from(tck)) * 2;
+        let base = [speed, cl.clamp(20, 98), ticks(1).clamp(1, 999), ticks(2).clamp(1, 999), ticks(3).clamp(1, 999), mv(byte(volt[0])).clamp(1000, 1500)];
         for (k, v) in base.into_iter().enumerate() {
             p.t[BOTH].put(k, v as u16);
         }
