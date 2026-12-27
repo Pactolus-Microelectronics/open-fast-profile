@@ -134,23 +134,36 @@ jobs:
         with:
           persist-credentials: false
       - if: hashFiles('c/Makefile') != ''
-        run: make -C c check CC=${{ matrix.cc }} PYTHON=python3
-      - name: The same with sanitizers, which end the program at the first mistake
+        run: make -C c check CC=${{ matrix.cc }}
+      - name: The same, and random files, with the address and undefined-behaviour sanitizers
         if: hashFiles('c/Makefile') != ''
-        run: |
-          make -C c clean check fuzz CC=${{ matrix.cc }} PYTHON=python3 SEED="$SEED" SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
+        run: make -C c clean check fuzz CC=${{ matrix.cc }} SANITIZE=1 SEED="$SEED"
       - name: All three tools against each other. C still has its sanitizers
         if: hashFiles('c/Makefile') != ''
         run: |
           (cd rust && cargo build --locked --release)
           python3 tools/difftest.py --seed "$SEED" --files 2000 --cards 500 -- python3 ofp.py -- rust/target/release/ofp -- c/ofp
 
+  web: # does nothing until web/ is there. pages.yml publishes the page, this job only tests it
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: hashFiles('web/build.sh') != ''
+        run: |
+          rustup target add wasm32-unknown-unknown
+          bash web/build.sh
+          python3 suite/run.py -- node web/test/ofp.mjs
+          node web/test/map.mjs
+
   green: # one name for the branch rules: main accepts a change only if this job passed
     if: always()
-    needs: [python, rust, readme, macos, c]
+    needs: [python, rust, readme, macos, c, web]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - run: test "$RESULTS" = "success success success success success"
+      - run: test "$RESULTS" = "success success success success success success"
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
