@@ -416,6 +416,8 @@ const cases = {
       assert.ok(box.y >= 0 && box.y + box.height <= viewport.height && box.x >= 0 && box.x + box.width <= viewport.width, `on the first screen of ${viewport.width} pixels`);
       assert.deepEqual(await page.locator('#facts li').allTextContents(), ['XMP 1: 6000 MT/s, CL 38, VDD 1.50 V, VDDQ 1.50 V', 'EXPO 1: 6000 MT/s, CL 38, VDD 1.50 V, VDDQ 1.50 V']);
       assert.match(await page.textContent('#facts'), /standard DDR5: 1\.10 V/i);
+      const left = s => page.locator(s).evaluate(e => e.getBoundingClientRect().left);
+      if (viewport.width > 1180) assert.ok(Math.abs(await left('#facts li:nth-child(2)') - await left('#expo')) < 2, 'each line stands above its own format');
       assert.doesNotMatch(await page.textContent('#facts'), /safe|danger|limit/i);
       assert.equal(await page.evaluate(() => document.querySelector('.cell[data-at="705"]').textContent + document.querySelector('.cell[data-at="842"]').textContent), '2A2A');
       await page.context().close();

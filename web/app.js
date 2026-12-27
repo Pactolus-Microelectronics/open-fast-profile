@@ -190,7 +190,7 @@ function paintState() {
   // A long file can hide a value far below. These lines come from the bytes, so nothing can hide there.
   const { lines, standard } = good ? onCard(good.card) : { lines: [] };
   $('facts').hidden = !lines.length;
-  $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...lines.map(line => make('li', '', ...line.flatMap(([words, higher], i) => [i ? ' ' : '', make('span', higher ? 'higher' : '', words + (line[i + 1] ? ',' : ''))])))), ...standard ? [make('p', '', standard)] : []);
+  $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...lines.map(line => make('li', line[0][0].startsWith('EXPO') ? 'right' : '', ...line.flatMap(([words, higher], i) => [i ? ' ' : '', make('span', higher ? 'higher' : '', words + (line[i + 1] ? ',' : ''))])))), ...standard ? [make('p', '', standard)] : []);
   for (const b of keys) {
     const n = good ? good.origins.reduce((sum, o) => sum + (o == b.dataset.o), 0) : 0;
     b.lastElementChild.textContent = n;

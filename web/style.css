@@ -59,7 +59,7 @@ button { cursor: pointer; }
 header, #tools, #safe { padding-inline: 1.5rem; }
 h1 { font: 700 2.25rem/1 var(--type); letter-spacing: -.015em; word-spacing: -.24em; }
 header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p + p { margin-top: .3rem; color: var(--ink); }
-#foreign { margin: .8rem 1.5rem 0; padding: .3rem .7rem .35rem; background: var(--strip); font-weight: 600; }
+#foreign { margin: .8rem 1.5rem 0; padding: .3rem .7rem .35rem; background: var(--strip); font-weight: 600; text-wrap: balance; }
 #sheet { flex: 1 1 12rem; margin-top: 1rem; overflow: auto; min-height: 12rem; contain: size; border-block: 1px solid var(--rule); }
 #page { position: relative; padding-block: .5rem; min-height: 100%; }
 #mirror, #file { font: 400 1.06rem/1.62 var(--type); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font-variant-ligatures: none; }
@@ -100,7 +100,8 @@ header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p 
 #savecard:disabled { background: none; color: var(--silk2); border-color: var(--silk2); cursor: default; }
 /* What the bytes say, in the two columns of the formats. */
 #facts { padding: .3rem 1.7rem 0 2.6rem; font-size: clamp(.87rem, 1.02vw, 1.05rem); line-height: 1.38; font-variant-numeric: tabular-nums; }
-#facts ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(2, auto); column-gap: 3.2rem; }
+#facts ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; column-gap: 3.2rem; }
+#facts li { grid-column: 1; } #facts .right { grid-column: 2; }
 #facts span { white-space: nowrap; } #facts .higher { font-weight: 700; } #facts p, #facts .higher { color: var(--bright); } /* The line above says it already, except on a phone. */
 #facts b { position: absolute; clip-path: inset(50%); }
 #grids { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.2rem; padding: .9rem 1.7rem 0 2.6rem; align-items: start; }
