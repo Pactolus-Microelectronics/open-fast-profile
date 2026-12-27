@@ -4,8 +4,10 @@ the right files, and are its messages of use?
 
   python test_ofp.py path/to/ofp
 """
+import binascii
 import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
@@ -159,7 +161,32 @@ def test_places(folder):
         check(f"names {place}", code == 2 and place in seen and not changed, (code, seen))
 
 
-TESTS = [test_start, test_refusals, test_names_of_files, test_same_file, test_saving, test_places]
+def test_names(folder):
+    """A stray byte behind a name costs one unknown byte, not the whole name (SPEC.md section 5)."""
+    for stored, pad, name, unknown in [
+        (b"ONE" + b" " * 13, b" ", "ONE", 0),
+        (b"ONE" + b" " * 12 + b"\x80", b" ", "ONE", 1),
+        (b"ONE" + b" " * 12 + b"x", b" ", "ONE            x", 0),
+        (b"ONE" + b"\0" * 12 + b"x", b"\0", "ONE", 1),
+        (b"ONE" + b"\0" * 12 + b"\xFF", b"\0", "ONE", 1),
+        (b"ONE   " + b"\0" * 10, b"\0", "ONE   ", 0),
+        (b"O\x01E" + b" " * 13, b" ", "O?E", 1),
+        (b"ONE" + b"\0" * 13, b" ", "ONE", 13),
+        (b"\x01" + b" " * 15, b" ", None, 1),
+        (b"SIXTEEN LETTERS!", b"\0", "SIXTEEN LETTERS!", 0),
+    ]:
+        card = bytearray((folder / "done").read_bytes())
+        card[654:702] = stored + pad * 32
+        card[702:704] = binascii.crc_hqx(card[640:702], 0).to_bytes(2, "little")
+        (folder / "named").write_bytes(card)
+        code, seen, _ = run(folder, "read", "named", "text")
+        text = (folder / "text").read_text() if code == 0 else seen
+        found = re.search('^name = "(.*)"$', text, re.M)
+        count = sum(b.count("0x") for b in re.findall("^bytes = (.*)$", text, re.M))
+        check(f"name {stored}", (found and found[1], count) == (name, unknown), (found and found[1], count))
+
+
+TESTS = [test_start, test_refusals, test_names_of_files, test_same_file, test_saving, test_places, test_names]
 for test in TESTS:
     with tempfile.TemporaryDirectory() as name:
         folder = pathlib.Path(name).resolve()

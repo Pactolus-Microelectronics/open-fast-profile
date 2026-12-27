@@ -976,17 +976,37 @@ static void share(struct profile *profile, bool in_xmp, bool in_expo)
     }
 }
 
+/*
+ * Where does a name end, if it is filled up with `pad`? Where the fewest bytes are left for
+ * [[unknown]]: inside the name a character that no name can hold, behind it everything but `pad`. If
+ * two ends are equally good, the shorter name.
+ */
+static size_t name_length(const uint8_t *name, uint8_t pad)
+{
+    size_t best = 0, wrong = 0, least;
+    for (size_t i = 0; i < NAME_SIZE; i++)
+        wrong += name[i] != pad;
+    least = wrong; /* for a name without any character */
+    for (size_t i = 0; i < NAME_SIZE; i++) {
+        /* one character more: this byte isn't behind the name any longer, but inside it */
+        wrong = wrong - (name[i] != pad) + !is_text(name[i]);
+        if (wrong < least) {
+            least = wrong;
+            best = i + 1;
+        }
+    }
+    return best;
+}
+
 /* Reads the names as if they were filled up with `pad`. */
 static void take_names(const uint8_t *names, uint8_t pad, struct settings_file *file)
 {
     file->pad = pad;
     for (unsigned n = 0; n < 2; n++, names += NAME_SIZE) {
         struct profile *profile = &file->profile[n];
-        size_t size = NAME_SIZE;
-        while (size > 0 && names[size - 1] == pad)
-            size--;
-        profile->name_size = is_written(file, n, FORMAT_XMP) ? (uint8_t)size : 0;
-        for (size_t i = 0; i < size; i++) /* a character that no name can hold goes to [[unknown]] */
+        size_t size = is_written(file, n, FORMAT_XMP) ? name_length(names, pad) : 0;
+        profile->name_size = (uint8_t)size;
+        for (size_t i = 0; i < size; i++)
             profile->name[i] = is_text(names[i]) ? names[i] : '?';
     }
 }
