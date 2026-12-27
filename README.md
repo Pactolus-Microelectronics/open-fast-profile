@@ -1,8 +1,8 @@
 # Open Fast Profile (OFP)
 
 Memory sticks can run faster than the basic standard, but only if the computer finds the right
-settings stored on the stick. They stand in a small chip on the stick, as 1,024 bytes that we call its
-**card**. Intel's format for them is called XMP, and AMD's is called EXPO.
+settings stored on the stick. They are in a small chip on the stick that holds 1,024 bytes. We call these
+bytes the stick's **card**. Intel's format for the fast settings is XMP, and AMD's is EXPO.
 
 **OFP is one small text file for these settings. A tool turns it into the bytes of XMP 3.0 and EXPO, and
 back.** It is for people who write firmware, tools or tests for DDR5 memory.
@@ -107,6 +107,8 @@ The second line lets it compete with ours on random files and cards. That takes 
 - All three tools, in Python, Rust and C, pass all cases of the suite.
 - **TODO BEFORE THE RELEASE: XXX random files and XXX random cards, commit XXXXXXX, seeds XXX.** The three
   tools refused the same ones and gave the same bytes. The text that they write for a card can differ.
+  One difference is known, and this run can't show it: with a control character in a comment, the Rust tool
+  accepts a file, and the other two refuse it.
 - One real product, the TEAMGROUP kit [below](#check-our-claim): every byte, without any `[[unknown]]`.
 
 **You can't repeat this.** We have dumps, which are copies of a card, of six products with a fast profile. One
@@ -114,7 +116,8 @@ is the public one below. The other five are private, and we have no permission t
 
 - The five became an OFP file and came back byte for byte: TEAMGROUP 8000, GeIL 8000, Corsair 5600,
   Crucial 5600 and G.Skill 6000. **0 to 3 of 320 bytes** per card had no key and went into `[[unknown]]`.
-- The few numbers of a profile, as in the file above, give all 320 bytes on the TEAMGROUP 8000 too.
+- The few numbers of a profile, as in the file above, give all 320 bytes on the TEAMGROUP 8000 too, but not on
+  the other four.
 
 **Not known:**
 
