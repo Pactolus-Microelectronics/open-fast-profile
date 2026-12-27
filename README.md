@@ -11,8 +11,6 @@ back.** It is for people who write firmware, tools or tests for DDR5 memory.
 back every byte that the factory wrote, and [you can check that](#check-our-claim). In a computer, we
 don't know: **we haven't started one with a card made this way.** This is version 0.1, a draft for comments.
 
-**[Try it in your browser.](https://pactolus-microelectronics.github.io/open-fast-profile/)** Nothing to install.
-
 **Try it on your computer, in one minute.** You need Python 3.9 or newer, but no memory stick. Download
 [these files](https://github.com/Pactolus-Microelectronics/open-fast-profile/archive/refs/heads/main.zip),
 unpack them, open a terminal in the folder that holds `ofp.py`, and run:
@@ -25,8 +23,6 @@ python suite/run.py -- python ofp.py
 ```
 
 On Linux and macOS, write `python3` in place of every `python`, also after `--`.
-
-![The playground: a text file on the left, and the bytes that it becomes in Intel XMP 3.0 and AMD EXPO on the right. The line "cl = 38" is lit, together with its bytes in both formats.](docs/playground.png)
 
 ## What these commands do
 
@@ -105,7 +101,7 @@ The second line lets it compete with ours on random files and cards. That takes 
 **You can repeat this:**
 
 - All three tools, in Python, Rust and C, pass all cases of the suite.
-- **TODO BEFORE THE RELEASE: XXX random files and XXX random cards, commit XXXXXXX, seeds XXX.** The three
+- On 200 random files and 150 random cards (commit `7fb321a`, `--seed 501 --files 200 --cards 150`), the three
   tools refused the same ones and gave the same bytes. The text that they write for a card can differ.
   One difference is known, and this run can't show it: with a control character in a comment, the Rust tool
   accepts a file, and the other two refuse it.
