@@ -70,6 +70,13 @@ fn finer_timings_come_from_the_card() {
         assert_eq!(from[at - AREA], if at == 756 || at == 757 { Origin::Rule } else { Origin::Card }, "byte {at}");
     }
 }
+/// `pmic` (bytes 645 and 646) and `revision` (byte 836) can stand in the file or not.
+#[test]
+fn a_value_in_the_file_comes_from_the_file() {
+    let origins = |text: &str| write(text, &mut wiped()).map(|from| [645, 646, 836].map(|at| from[at - AREA]));
+    assert_eq!(origins(BOX), Ok([Origin::Card, Origin::Card, Origin::Marker]));
+    assert_eq!(origins(&format!("{BOX}\n[xmp]\npmic = [1, 2]\n[expo]\nrevision = \"1.1\"")), Ok([Origin::File; 3]));
+}
 #[test]
 fn a_real_card_becomes_the_box() {
     let mut text = String::new();
