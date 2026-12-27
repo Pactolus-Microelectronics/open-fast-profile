@@ -44,8 +44,11 @@ Clearing the serial number alone isn't enough. We compared
 [two public dumps](https://github.com/ubihazard/ddr5-spd-recovery) of the same product. Their serial
 numbers are 9 apart, and one more byte differs, **byte 996**: bytes 992 to 996 look like a second number
 in decimal digits, and it is 9 apart too. With such a number, or with place, date and serial number, a
-maker or a shop may find out which stick it was, and who bought it. A dump without them is just as
-useful to us.
+maker or a shop may find out which stick it was, and who bought it. A dump without them holds everything
+that OFP describes today.
+
+Before you clear 960 to 1023, look whether anything but zeros stands there, and tell us only yes or no. We
+have never seen EXPO 1.2 and don't know whether it uses these bytes.
 
 The positions come from the source of [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor) and, for
 maker, date and part number, also from [Memtest86+](https://github.com/memtest86plus/memtest86plus).
@@ -81,6 +84,9 @@ python suite/run.py -- python ofp.py
 python suite/run.py -- rust/target/release/ofp
 python tools/difftest.py -- python ofp.py -- rust/target/release/ofp
 ```
+
+The last line compares both tools on random files and cards. For other ones, write `--seed 7` before the
+first `--`.
 
 - Found a bug? Add the case to `suite/` first, then fix it.
 - Never remove or weaken a case to make a tool pass.

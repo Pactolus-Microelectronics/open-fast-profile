@@ -24,6 +24,14 @@ body:
       description: Drop a zip file with clean.bin here. Say if you changed a profile on this stick yourself.
     validations:
       required: true
+  - type: dropdown
+    id: end
+    attributes:
+      label: Did bytes 960 to 1023 hold anything but zeros before you cleared them?
+      options:
+        - "Yes"
+        - "No"
+        - I don't know
   - type: checkboxes
     id: promise
     attributes:
