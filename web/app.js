@@ -245,14 +245,14 @@ function glance() {
   glance.timer = setTimeout(() => requestAnimationFrame(look), 300);
 }
 for (const on of [window, visualViewport]) for (const kind of ['scroll', 'resize']) on.addEventListener(kind, glance, { passive: true });
-/** Brings the first unseen line to the screen, with the reason above it. The next press then goes on from there, so a
+/** Brings the unseen lines to the screen, with the reason above it. The next press then goes on from there, so a
     small screen only takes more presses. If nothing helps, the browser itself asks, and nothing can cover that. */
 function askToLook() {
   const words = 'Look at these voltages first. Then press Save card again.', [first] = facts.unseen, why = make('li', 'both ask', words);
   $('facts').querySelector('.ask')?.remove();
   first.closest('li').before(why);
   $('facts').scrollIntoView({ block: 'nearest' });
-  if (!inSight(why) || !inSight(first)) why.scrollIntoView({ block: 'start' });
+  if (![why, ...facts.unseen].every(inSight)) why.scrollIntoView({ block: 'start' }); // as many as fit, below the reason
   if (!inSight(first)) return confirm(`This screen can't show all voltages. The new card holds:\n\n${[...$('facts').querySelectorAll('li:not(.ask)')].map(l => l.textContent).join('\n')}\n\nSave it?`);
   say(words, { quiet: true });
   clearTimeout(tell.timer);

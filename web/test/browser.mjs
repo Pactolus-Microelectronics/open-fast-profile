@@ -749,7 +749,7 @@ const cases = {
   async 'voltages first: a phone on its side, where the panel covers them'(open) {
     const page = await onOwnStick(open, crowded, { ...phone, viewport: { width: 844, height: 340 } });
     await page.evaluate(() => scrollTo(0, 0));
-    await saveCard(page);
+    assert.equal((await saveCard(page)).presses, 2, 'all missing lines fit on the screen, so the page asks once');
   },
 
   async 'voltages first: two fingers show only a part of the window'(open) {
