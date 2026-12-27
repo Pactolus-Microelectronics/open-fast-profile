@@ -346,6 +346,48 @@ static int check_write(const struct input *text, const uint8_t *before, size_t s
     return result == OFP_DONE;
 }
 
+/* ---- edges that random edits hardly ever hit ---- */
+
+#define SHORT_FILE "ofp = \"0.1\"\n[[profile]]\nspeed = 6400\ncl = 40\ntrcd = 40\ntrp = 40\ntras = 80\n" \
+                   "vdd_mv = 1100\n"
+
+/* Something of every kind: all tables, all kinds of values, and characters of 2, 3 and 4 bytes. */
+static const char everything[] =
+    "# \xC3\xBC \xE2\x82\xAC \xF0\x9F\x98\x80\r\n" SHORT_FILE "name = \"A name\"\nfine = true\n"
+    "cl_list = [ 28, 0x1E ,32 ]\n\t[profile.xmp] # \xE2\x82\xAC\nboost = 0x1\n[profile.expo]\nskip = false\n"
+    "[xmp]\npmic = [0, 1]\npad = 0\n[expo]\nrevision = \"1.0\"\n[evidence]\nkind = \"label\"\n"
+    "[[unknown]]\nat = 885\nbytes = [1, 2]\n# \xF0\x9F\x98\x80";
+
+/* A copy that ends exactly where the text ends, so that the address sanitizer sees one byte more. */
+static int try_text(const char *bytes, size_t size, size_t *longest)
+{
+    struct input text = { room(size), size };
+    int accepted;
+    memcpy(text.bytes, bytes, size);
+    accepted = check_write(&text, cards[0].bytes, OFP_CARD_SIZE, 0, longest);
+    free(text.bytes);
+    return accepted;
+}
+
+static void check_edges(size_t *longest)
+{
+    /* The file may end anywhere: inside a character, a number, a text, a list or a header. */
+    for (size_t size = 0; size < sizeof everything - 1; size++)
+        try_text(everything, size, longest);
+    if (!try_text(everything, sizeof everything - 1, longest))
+        fail("the text with everything is refused", 0);
+
+    /* Section 3: a list has 1 to 64 numbers. */
+    for (size_t numbers = 0; numbers <= 66; numbers++) {
+        char text[1024] = SHORT_FILE "[[unknown]]\nat = 885\nbytes = [";
+        for (size_t i = 0; i < numbers; i++)
+            strcat(text, i == 0 ? "0" : ",0");
+        strcat(text, "]\n");
+        if (try_text(text, strlen(text), longest) != (numbers >= 1 && numbers <= 64))
+            fail("a list of 1 to 64 numbers is refused, or another one accepted", 0);
+    }
+}
+
 /* ---- the suite's files ---- */
 
 static struct input load(const char *path)
@@ -435,11 +477,16 @@ int main(int argc, char **argv)
     }
     printf("%lu files and %lu cards to start from\n", (unsigned long)text_count,
            (unsigned long)card_count);
+    if (text_count == 0 || card_count < 2) {
+        puts("that isn't enough: it needs card-a.hex, card-b.hex and at least one OFP file");
+        return 1;
+    }
 
     /*
      * Round 0: everything as it is. suite/run.py can't tell a crash from a refusal, because both end
      * with an exit code that isn't 0. Here a crash stops the whole test.
      */
+    check_edges(&longest);
     for (size_t i = 0; i < text_count; i++)
         for (size_t c = 0; c < 2; c++)
             check_write(&texts[i], cards[c].bytes, OFP_CARD_SIZE, 0, &longest);
