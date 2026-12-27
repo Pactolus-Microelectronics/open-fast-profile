@@ -1,0 +1,21 @@
+# G.SKILL Trident Z5 Neo RGB F5-6000J3040G32GX2-TZ5NR: DDR5-6000 CL30-40-40-96, 1.40 V
+# https://www.gskill.com/product/165/390/1665020865/F5-6000J3040G32GX2-TZ5NR
+# We opened this page on 27 December 2026. These are the maker's numbers, not a promise that they
+# run on your computer. We have no dump of this product, so its real card can hold other bytes.
+# The name of the profile is invented. What isn't here comes from the card that you write on.
+ofp = "0.1"
+
+[[profile]]
+name = "EXAMPLE-6000-30"
+speed = 6000
+cl = 30
+trcd = 40
+trp = 40
+tras = 96
+vdd_mv = 1400
+
+[evidence]
+kind = "report"
+date = "2026-12-27"
+source = "https://www.gskill.com/product/165/390/1665020865/F5-6000J3040G32GX2-TZ5NR"
+note = "The maker's product page. We have not seen the box."

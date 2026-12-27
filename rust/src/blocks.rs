@@ -28,10 +28,7 @@ pub fn crc16(data: &[u8]) -> u16 {
 
 /// The 16-bit number at a position, low byte first. 0 if it isn't there.
 pub fn get16(b: &[u8], at: usize) -> u16 {
-    match b.get(at..at + 2) {
-        Some(&[lo, hi]) => u16::from_le_bytes([lo, hi]),
-        _ => 0,
-    }
+    b.get(at..).and_then(|b| b.first_chunk()).map_or(0, |two| u16::from_le_bytes(*two))
 }
 
 /// One byte for a voltage (section 4.1).
@@ -65,4 +62,20 @@ pub fn check(card: &[u8]) -> u8 {
         return 0;
     }
     seals(card).iter().enumerate().fold(0, |m, (i, s)| m | (u8::from(s.calculated == s.stored) << i))
+}
+
+/* ---- only for this crate ---- */
+
+/// [`BLOCKS`] again, but counted from the start of the profile area.
+pub(crate) const SEALED: [(usize, usize); 4] = [(0, 64), (64, 64), (128, 64), (192, 128)];
+/// The voltages in the profile area, so that nobody can hide one in `[[unknown]]`.
+pub(crate) fn on_voltage(i: usize) -> bool {
+    matches!(i, 64..=66 | 68 | 128..=130 | 132 | 202..=204 | 242..=244)
+}
+pub(crate) fn on_checksum(i: usize) -> bool {
+    SEALED.iter().any(|&(at, len)| i == at + len - 1 || i == at + len - 2)
+}
+/// Is this a DDR5 card of 1,024 bytes with the right base checksum (section 4)?
+pub(crate) fn base_ok(card: &[u8]) -> bool {
+    card.len() == 1024 && card.get(2) == Some(&0x12) && crc16(card.get(..510).unwrap_or(&[])) == get16(card, 510)
 }
