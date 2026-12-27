@@ -13,5 +13,5 @@ The first version. It is a draft for comments.
 - `tools/difftest.py`: compares tools on random files and cards
 - `examples/`: four files, each with its public source
 
-Not covered: EXPO 1.2, XMP profile 3 and the user profiles, RDIMM and CUDIMM. No computer has been
-started with a card made this way.
+Not covered: EXPO 1.2, XMP profile 3 and the user profiles, RDIMM and CUDIMM. We haven't
+started a computer with a card made this way.
