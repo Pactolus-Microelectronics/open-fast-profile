@@ -30,7 +30,7 @@ On Linux and macOS, write `python3` in place of every `python`, also after `--`.
 
 ## What these commands do
 
-1. The first one makes a card. It is made up and comes from the test suite.
+1. The first one makes a card from the test suite. It belongs to no real stick.
 2. `write` puts both formats on it. It says nothing when all is well.
 3. `read` turns the new card back into text. Open `fast.ofp.toml`: it holds the numbers of the example.
 4. The last one tests the Python tool and ends with `153 of 153 cases passed`. It takes about half a
@@ -185,7 +185,7 @@ that you know from a confidential specification.
 | `SPEC.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | All code: `ofp.py`, `rust/`, `c/`, `tools/`, `suite/run.py` | Apache 2.0, see [`LICENSE`](LICENSE) |
 | Test cases and examples, except the next row | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
-| The bytes of the TEAMGROUP card in case 02 of `suite/write/` and `suite/read/` | MIT, copyright Ubihazard, see [`LICENSES/MIT-ubihazard.txt`](LICENSES/MIT-ubihazard.txt). First published by [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) |
+| Bytes of a real TEAMGROUP card in the suite: case 02 of `suite/write/` and `suite/read/`, and 40 bytes of card A | MIT, copyright Ubihazard. [`LICENSES/MIT-ubihazard.txt`](LICENSES/MIT-ubihazard.txt) says where they stand. First published by [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) |
 
 Everybody may implement OFP, also in closed products. Please say "conforms to OFP 0.1" only if your
 tool passes the whole suite.
