@@ -5,6 +5,8 @@
  * Two functions: ofp_write() puts a file on a card, ofp_read() turns a card back into a file.
  * They work in memory only: no heap, no files, no global state, no recursion. That is what
  * firmware needs. They need about 3 KB of stack.
+ *
+ * The memory of the file and of the card must not overlap, in both functions.
  */
 #ifndef OFP_H
 #define OFP_H

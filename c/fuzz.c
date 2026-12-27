@@ -364,8 +364,8 @@ static int check_write(const struct input *text, const uint8_t *before, size_t s
 /* Something of every kind: all tables, all kinds of values, and characters of 2, 3 and 4 bytes. */
 static const char everything[] =
     "# \xC3\xBC \xE2\x82\xAC \xF0\x9F\x98\x80\r\n" SHORT_FILE "name = \"A name\"\nfine = true\n"
-    "cl_list = [ 28, 0x1E ,32 ]\n\t[profile.xmp] # \xE2\x82\xAC\nboost = 0x1\n[profile.expo]\nskip = false\n"
-    "[xmp]\npmic = [0, 1]\npad = 0\n[expo]\nrevision = \"1.0\"\n[evidence]\nkind = \"label\"\n"
+    "cl_list = [ 28, 0x1E ,32 ]\n\t[profile.xmp] # \xE2\x82\xAC\nboost = 0x1\n"
+    "[profile.expo]\nskip = false\n[xmp]\npmic = [0, 1]\npad = 0\n[expo]\nrevision = \"1.0\"\n[evidence]\nkind = \"label\"\n"
     "[[unknown]]\nat = 885\nbytes = [1, 2]\n# \xF0\x9F\x98\x80";
 
 /* A copy that ends exactly where the text ends, so that the address sanitizer sees one byte more. */

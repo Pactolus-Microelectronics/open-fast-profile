@@ -65,10 +65,10 @@ static bool is_finer(enum key key) { return key >= TRRD_L_PS && key <= TRTP_PS; 
 
 enum kind { NUMBER, TRUTH, TEXT, LIST };
 
-/* Where a key may stand: one bit for each table. */
-#define IN(table) (1u << (table))
-#define BOTH (IN(PROFILE) | IN(PROFILE_XMP) | IN(PROFILE_EXPO))
-#define XMP_ONLY (IN(PROFILE) | IN(PROFILE_XMP))
+/* Where a key may stand: one bit for each table. (Not called IN, because edk2 has a macro IN.) */
+#define ONLY_IN(table) (1u << (table))
+#define BOTH (ONLY_IN(PROFILE) | ONLY_IN(PROFILE_XMP) | ONLY_IN(PROFILE_EXPO))
+#define XMP_ONLY (ONLY_IN(PROFILE) | ONLY_IN(PROFILE_XMP))
 
 struct key_rule {
     const char *name;
@@ -81,7 +81,7 @@ struct key_rule {
 #define TICKS(name) { name, BOTH, NUMBER, 1, 999, 1, 0 }
 #define TIMING(name, card_at) { name, BOTH, NUMBER, 1, 65535, 1, card_at }
 #define MILLIVOLT(name, tables, min, max) { name, tables, NUMBER, min, max, 50, 0 }
-#define FREE_TEXT(name, table) { name, IN(table), TEXT, 0, 0, 1, 0 }
+#define FREE_TEXT(name, table) { name, ONLY_IN(table), TEXT, 0, 0, 1, 0 }
 
 static const struct key_rule key_rules[KEY_COUNT] = {
     [SPEED] = { "speed", BOTH, NUMBER, 3200, 12800, 1, 0 },
@@ -115,15 +115,15 @@ static const struct key_rule key_rules[KEY_COUNT] = {
     [CL_LIST] = { "cl_list", XMP_ONLY, LIST, 20, 98, 2, 0 },
     [COMMAND_RATE] = { "command_rate", XMP_ONLY, NUMBER, 0, 3, 1, 0 },
     [BOOST] = { "boost", XMP_ONLY, NUMBER, 0, 255, 1, 0 },
-    [SKIP] = { "skip", IN(PROFILE_XMP) | IN(PROFILE_EXPO), TRUTH, 0, 1, 1, 0 },
+    [SKIP] = { "skip", ONLY_IN(PROFILE_XMP) | ONLY_IN(PROFILE_EXPO), TRUTH, 0, 1, 1, 0 },
     [NAME] = FREE_TEXT("name", PROFILE),
     [VERSION] = FREE_TEXT("ofp", TOP),
     [FORMATS] = FREE_TEXT("formats", TOP),
-    [PMIC] = { "pmic", IN(XMP), LIST, 0, 255, 1, 0 },
-    [PAD] = { "pad", IN(XMP), NUMBER, 0, 32, 32, 0 },
+    [PMIC] = { "pmic", ONLY_IN(XMP), LIST, 0, 255, 1, 0 },
+    [PAD] = { "pad", ONLY_IN(XMP), NUMBER, 0, 32, 32, 0 },
     [REVISION] = FREE_TEXT("revision", EXPO),
-    [AT] = { "at", IN(UNKNOWN), NUMBER, 640, 959, 1, 0 },
-    [BYTES] = { "bytes", IN(UNKNOWN), LIST, 0, 255, 1, 0 },
+    [AT] = { "at", ONLY_IN(UNKNOWN), NUMBER, 640, 959, 1, 0 },
+    [BYTES] = { "bytes", ONLY_IN(UNKNOWN), LIST, 0, 255, 1, 0 },
     [KIND] = FREE_TEXT("kind", EVIDENCE),
     [BY] = FREE_TEXT("by", EVIDENCE),
     [DATE] = FREE_TEXT("date", EVIDENCE),
@@ -135,7 +135,7 @@ static const struct key_rule key_rules[KEY_COUNT] = {
 
 enum format { FORMAT_XMP, FORMAT_EXPO, FORMAT_COUNT };
 
-/* U16 is a 16-bit number. COPY is a byte of the public half; it belongs to the finer timing before it. */
+/* U16 is a 16-bit number. COPY is a byte of the public half; it belongs to the finer timing before. */
 enum form { VOLTAGE, U16, BYTE, CL_BITS, COPY };
 
 struct field {
@@ -733,7 +733,7 @@ static bool read_key(struct parser *p)
 
     while (p->at < p->end && *p->at != '=' && *p->at != ' ' && *p->at != '\t')
         p->at++;
-    while (key < KEY_COUNT && !((key_rules[key].tables & IN(p->table)) != 0
+    while (key < KEY_COUNT && !((key_rules[key].tables & ONLY_IN(p->table)) != 0
                                 && equals(name, (size_t)(p->at - name), key_rules[key].name)))
         key++;
     /* Section 3.1: nothing but comments and empty lines may stand before the version. */
@@ -965,7 +965,7 @@ static void share(struct profile *profile, bool in_xmp, bool in_expo)
     for (enum key key = 0; key < SKIP; key++) {
         struct settings *from = xmp->has[key] ? xmp : expo;
         bool same = xmp->has[key] && expo->has[key] && xmp->value[key] == expo->value[key];
-        bool xmp_only = (key_rules[key].tables & IN(PROFILE_EXPO)) == 0;
+        bool xmp_only = (key_rules[key].tables & ONLY_IN(PROFILE_EXPO)) == 0;
         if (!from->has[key] || !(same || xmp_only || !in_xmp || !in_expo))
             continue;
         profile->shared.has[key] = true;
@@ -1043,7 +1043,8 @@ static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
         for (enum format format = 0; format < FORMAT_COUNT; format++) {
             struct settings *only = &file->profile[n].only[format];
             if (is_there(card, n, format)) {
-                enum ofp_result result = take_profile(card + layouts[format].profile[n], format, only);
+                const uint8_t *from = card + layouts[format].profile[n];
+                enum ofp_result result = take_profile(from, format, only);
                 if (result != OFP_DONE)
                     return result;
             } else if (file->wants[format]) {

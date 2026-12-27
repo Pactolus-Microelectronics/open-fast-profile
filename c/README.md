@@ -8,32 +8,42 @@ specification is enough.
 | --- | --- |
 | `ofp.h`, `ofp.c` | the library: `ofp_write()` and `ofp_read()` |
 | `main.c` | the program of section 9: `ofp write FILE CARD_IN CARD_OUT` and `ofp read CARD_IN FILE_OUT` |
+| `test_ofp.py` | tests what the suite can't see: exit codes, file names, saving, messages |
 | `fuzz.c` | random edits of the suite's files and cards |
 | `Makefile` | says at its top what it can do |
 
 ```
 make check        # needs GCC or Clang, and Python for the suite
 make fuzz
-make clean check SANITIZE=1     # stops at a wrong memory access or undefined behaviour (Linux)
-make clean fuzz SANITIZE=1
+make clean check CC=clang SANITIZE=1     # stops at a wrong memory access or undefined behaviour
+make clean fuzz CC=clang SANITIZE=1
 ```
 
-On Windows the program is called `mingw32-make`, and `SANITIZE=trap` takes the place of
-`SANITIZE=1`: it finds undefined behaviour only, but it needs no extra library.
+On Windows the program is called `mingw32-make`. It needs no Unix tools there. GCC for Windows has no
+address sanitizer; with it, `SANITIZE=trap` finds undefined behaviour only.
 
 Always run both, `check` and `fuzz`. The suite takes every exit code except 0 for a refusal, so it
 can't see a crash there. The fuzz test first tries all files and cards of the suite unchanged, and
 it stops at a crash.
 
 The program ends with 0 when it is done, with 2 when it refuses a file or a card, and with 1 when it
-is used wrongly or can't read or write a file. It creates the output file only after everything has
-worked.
+is used wrongly or can't read or write a file. A refusal names the line and the key.
+
+An old output file stays as it was until the new one is complete: the program writes `CARD_OUT.new`
+next to it, and renames that at the end. It never writes to one of its own input files.
 
 ## In firmware
 
 Copy `ofp.h` and `ofp.c`. They use no heap, no input or output, no global state and no recursion, and
 only three headers that every C compiler has. The library needs about 9 KB of code and 3 KB of
-stack. On processors without a divide instruction, the compiler adds its own division function.
+stack.
+
+A compiler may add calls of its own, even with `-ffreestanding`: `memcpy`, `memmove`, `memset` and
+`memcmp`, and a division function for a processor that can't divide. Your firmware must have them.
+`make firmware` lists what your compiler really needs. For a Cortex-M4 it is nothing.
+
+The file and the card must not overlap in memory. In C++, write
+`extern "C" {` and `}` around `#include "ofp.h"`.
 
 `ofp_write()` changes the card in memory only. Section 7 of the specification says what a tool must
 do before and after it writes to a real module.
