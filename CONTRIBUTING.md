@@ -21,8 +21,13 @@ A dump is the raw 1,024 bytes of the small memory chip (SPD) on a DDR5 stick. We
    python ofp.py read clean.bin clean.ofp.toml
    ```
 
+   **If the tool refuses, send the dump anyway, and copy the message.** The message can mislead: a healthy card
+   with XMP profile 3 is called damaged, and one with EXPO 1.2 may be too. These are the dumps that we learn from.
+
 4. Put `clean.bin` into a zip file, because GitHub doesn't take `.bin` files, and open an issue with
-   the form **A dump of a stick**. It asks you to say that we may publish the bytes.
+   the form **A dump of a stick**. It asks you to say that we may publish the
+   bytes under [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/): then everybody may use them for
+   anything, and you can't take that back.
 
 On Linux and macOS, write `python3` in place of `python`.
 
@@ -47,8 +52,12 @@ in decimal digits, and it is 9 apart too. With such a number, or with place, dat
 maker or a shop may find out which stick it was, and who bought it. A dump without them holds everything
 that OFP describes today.
 
-Before you clear 960 to 1023, look whether anything but zeros stands there, and tell us only yes or no. We
-have never seen EXPO 1.2 and don't know whether it uses these bytes.
+We have never seen EXPO 1.2 and don't know whether it uses bytes 960 to 1023. So please tell us whether
+anything but zeros stood there. This prints `True` or `False`:
+
+```sh
+python -c "print(any(open('dump.bin', 'rb').read()[960:]))"
+```
 
 The positions come from the source of [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor) and, for
 maker, date and part number, also from [Memtest86+](https://github.com/memtest86plus/memtest86plus).
@@ -85,10 +94,11 @@ python suite/run.py -- rust/target/release/ofp
 python tools/difftest.py -- python ofp.py -- rust/target/release/ofp
 ```
 
-Both runs of the suite must end with `152 of 152 cases passed`, or more if you added some. The last line
+Both runs of the suite must end with `153 of 153 cases passed`, or more if you added some. The last line
 compares both tools on random files and cards. For other ones, write `--seed 7` before the
 first `--`.
 
+- For the C version, see [`c/README.md`](c/README.md).
 - Found a bug? Add the case to `suite/` first, then fix it.
 - Never remove or weaken a case to make a tool pass.
 - Keep it small and plain. No new dependency.

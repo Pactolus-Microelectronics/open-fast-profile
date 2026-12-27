@@ -21,13 +21,14 @@ body:
     id: dump
     attributes:
       label: The clean dump
-      description: Drop a zip file with clean.bin here. Say if you changed a profile on this stick yourself.
+      description: Drop a zip file with clean.bin here. If ofp.py refuses the card, send it anyway and copy the message. Say if you changed a profile on this stick yourself.
     validations:
       required: true
   - type: dropdown
     id: end
     attributes:
       label: Did bytes 960 to 1023 hold anything but zeros before you cleared them?
+      description: CONTRIBUTING.md has a command that prints True (yes) or False (no).
       options:
         - "Yes"
         - "No"
