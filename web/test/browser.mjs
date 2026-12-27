@@ -213,9 +213,10 @@ const cases = {
     // test tool, which needs seconds for an address of 1.5 MB, on an empty page too.
     const slow = async (hash, look) => {
       const page = await open(), pause = await page.evaluate(async h => {
+        // With 1.5 MB this line alone keeps the browser busy, on an empty page too. Our code starts after it.
+        location.hash = h;
         let last = performance.now(), longest = 0;
         const start = last;
-        location.hash = h;
         while (performance.now() - start < 1500) {
           await new Promise(r => setTimeout(r, 10));
           longest = Math.max(longest, performance.now() - last);
@@ -379,7 +380,9 @@ const cases = {
   },
 };
 
-const start = Date.now(), only = process.argv[2] ?? '', waiting = Object.entries(cases).filter(([n]) => n.includes(only));
+const start = Date.now(), only = process.argv[2] ?? '', chosen = Object.entries(cases).filter(([n]) => n.includes(only));
+// Four cases at a time. The one that measures time runs alone after them, so it measures the page and not the others.
+const timed = ([n]) => n.includes('never freezes'), waiting = chosen.filter(c => !timed(c));
 let failed = 0, done = 0;
 async function worker() {
   for (let next; (next = waiting.shift());) {
@@ -397,6 +400,8 @@ async function worker() {
   }
 }
 await Promise.all([worker(), worker(), worker(), worker()]);
+waiting.push(...chosen.filter(timed));
+await worker();
 // Every request of every window above: only our own files, and never a part of the address behind #.
 const foreign = requests.filter(r => !r.startsWith(site.page) && !r.startsWith('blob:')), names = new Set(requests.filter(r => r.startsWith(site.page)).map(r => r.slice(site.page.length).split('#')[0]));
 if (foreign.length || !requests.length) { failed++; console.log('FAILED no request leaves the page:', foreign); }
