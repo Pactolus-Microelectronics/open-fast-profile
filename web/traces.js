@@ -67,7 +67,7 @@ export function drawNet(svg, { main, board, sheet, nudge, mirror, cells, rows },
     ends.push(shape('circle', { cx: x, cy: y, r: i ? 3 : 4.5, class: 'via' }));
     for (const p of pads) {
       const px = p.to - p.from > 60 ? p.from + 14 : (p.from + p.to) / 2;
-      const middle = p.grid === 'expo' && mode === 'wide' ? [[lane, y], [lane, grids.t - 8], [second, grids.t - 8], [second, p.y]] : [[lane, y], [lane, p.y]];
+      const middle = p.grid === 'expo' && mode === 'wide' ? [[lane, y], [lane, grids.t + 6], [second, grids.t + 6], [second, p.y]] : [[lane, y], [lane, p.y]];
       const d = route([[x + (i ? 3 : 4.5), y], ...middle, [px, p.y], [px, p.bottom + 1.5]]);
       under.push(shape('path', { d, class: 'under' }));
       over.push(shape('path', { d, class: i ? 'copper also' : 'copper' }));

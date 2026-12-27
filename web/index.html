@@ -49,12 +49,13 @@
       <p id="why" hidden>Not for the example card: open your own first.</p>
       <button type="button" id="savecard" aria-describedby="why" disabled>Save card</button>
     </div>
+    <div id="facts" role="group" aria-label="What the bytes say" hidden></div>
     <div id="grids">
       <div id="xmp"><h2>Intel XMP 3.0</h2></div>
       <div id="expo"><h2>AMD EXPO</h2></div>
     </div>
     <div id="legend" role="group" aria-label="Where the bytes come from"></div>
-    <div id="readout">
+    <div id="readout" role="region" aria-label="The chosen line or byte">
       <div id="big"></div>
       <div id="words"></div>
     </div>
@@ -63,6 +64,7 @@
   <svg id="net" aria-hidden="true"></svg>
 </main>
 <p id="live" class="unseen" role="alert"></p>
+<p id="told" class="unseen" role="status"></p>
 <noscript><p>This page needs JavaScript. Without it, use ofp.py from the repository: a small program in Python that follows the same specification.</p></noscript>
 
 <footer>

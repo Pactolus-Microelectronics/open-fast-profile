@@ -31,8 +31,8 @@
   /* How the bytes are laid out. app.js and traces.js read --cols and --mode. */
   --mode: wide;
   --cols: 16;
-  /* Twelve rows, and 24 rem for everything else on the board, fill the window. */
-  --row: clamp(1.72rem, (100svh - 24.2rem) / 12, 3.3rem);
+  /* Twelve rows, and 28 rem for everything else on the board, fill the window. */
+  --row: clamp(1.72rem, (100svh - 28rem) / 12, 3.3rem);
   --gutter: calc(var(--row) * .25);
   --cell: calc(var(--row) - var(--gutter));
 }
@@ -91,13 +91,18 @@ header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p 
 #safe { color: var(--soft); font-size: .93rem; padding-top: .7rem; }
 
 /* ---- the board ---- */
-#board { background: var(--mask); color: var(--silk); min-width: 0; display: grid; grid-template-rows: auto auto auto 1fr; padding-top: .7rem; }
+#board { background: var(--mask); color: var(--silk); min-width: 0; display: grid; grid-template-rows: auto auto auto auto 1fr; padding-top: .7rem; }
 #top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-inline: 2.6rem 1.5rem; min-height: 2.6rem; }
 #why { margin-left: auto; font-size: .9rem; line-height: 1.3; text-align: right; color: var(--silk2); text-wrap: balance; }
 #savecard { flex: none; }
 #state b { background: var(--silk); color: var(--dark); padding: .1rem .5rem; }
 #savecard { background: var(--silk); border-color: var(--silk); color: var(--dark); }
 #savecard:disabled { background: none; color: var(--silk2); border-color: var(--silk2); cursor: default; }
+/* What the bytes say, in the two columns of the formats. */
+#facts { padding: .3rem 1.7rem 0 2.6rem; font-size: clamp(.87rem, 1.02vw, 1.05rem); line-height: 1.38; font-variant-numeric: tabular-nums; }
+#facts ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: column; grid-template-rows: repeat(2, auto); column-gap: 3.2rem; }
+#facts span { white-space: nowrap; } #facts .higher { font-weight: 700; } #facts p, #facts .higher { color: var(--bright); } /* The line above says it already, except on a phone. */
+#facts b { position: absolute; clip-path: inset(50%); }
 #grids { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.2rem; padding: .9rem 1.7rem 0 2.6rem; align-items: start; }
 h2 { font: 700 1.5rem/1 var(--type); letter-spacing: -.02em; word-spacing: -.15em; }
 #grids h2 { padding-bottom: .45rem; }
@@ -161,6 +166,7 @@ a { color: inherit; text-underline-offset: .18em; }
 @media (max-width: 1180px) {
   :root { --mode: stack; --row: 2.1rem; }
   #grids { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
+  #facts ul { display: block; }
   .cell { font-size: clamp(.8rem, 1.5vw, 1.1rem); }
   h1 { font-size: 2.05rem; }
   #readout { grid-template-columns: auto minmax(0, 1fr); }
@@ -174,7 +180,10 @@ a { color: inherit; text-underline-offset: .18em; }
      bottom of the screen all the way, also while the reader is still at the file. */
   #main { display: block; }
   #board { display: contents; }
-  #top, #grids, #legend { background-color: var(--mask); }
+  #top, #grids, #legend, #facts { background-color: var(--mask); }
+  /* A piece of the board on the paper, because it shows what the bytes say. */
+  #facts { margin: .8rem 1rem 0; padding: .4rem .7rem .5rem; color: var(--silk); font-size: .85rem; }
+  #facts b { position: static; clip-path: none; background: var(--silk); color: var(--dark); padding: 0 .4rem; }
   #top { padding-top: .7rem; }
   #paper { display: block; }
   header, #tools, #safe { padding-inline: 1rem; } #foreign { margin-inline: 1rem; }

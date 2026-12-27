@@ -10,7 +10,7 @@
 
 import { load } from './ofp.js';
 import { AREA, FIELD_AT, Index, KEYS, step } from './fields.js';
-import { aboutByte, aboutLine, ORIGIN_NAMES, whyNot, whyNotCard, whyNothing } from './explain.js';
+import { aboutByte, aboutLine, onCard, ORIGIN_NAMES, whyNot, whyNotCard, whyNothing } from './explain.js';
 import { hiddenIn, RUNS, spelled, StandIns } from './hidden.js';
 import { fromHash, lineCount, LINK_BYTES, TEXT_LINES, toHash } from './link.js';
 import { drawNet, drawSilk } from './traces.js';
@@ -51,10 +51,10 @@ let rows = [];
 function layRows() {
   const style = getComputedStyle($('main')), wide = parseInt(style.getPropertyValue('--cols'));
   // On a phone the buttons stand above the file. They really move, so the Tab key follows the eye.
-  const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('tools').nextElementSibling === $('sheet');
+  const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('facts').nextElementSibling === $('sheet');
   if (phone !== above) {
     $('sheet')[phone ? 'before' : 'after']($('tools'));
-    if (phone) $('link').after($('savecard'), $('why')); else $('top').append($('why'), $('savecard'));
+    if (phone) { $('link').after($('savecard'), $('why')); $('tools').after($('facts')); } else { $('top').append($('why'), $('savecard')); $('top').after($('facts')); }
   }
   if (rows.wide === wide) return;
   const focused = document.activeElement;
@@ -93,8 +93,8 @@ function paintBytes(flash) {
     const byte = AREA + i, text = good ? hex(good.card[byte]) : '··', origin = good ? good.origins[i] : 0;
     if (c.textContent !== text) { c.textContent = text; changed.push(byte); }
     c.dataset.o = origin;
-    const f = FIELD_AT[i];
-    c.setAttribute('aria-label', good ? `Byte ${byte}, ${text}, ${f.key ?? f.kind}, ${ORIGIN_NAMES[origin]}` : `Byte ${byte}, empty`);
+    const a = good && aboutByte(byte, good);
+    c.setAttribute('aria-label', a ? [...new Set([`Byte ${byte}`, text, a.value, a.number, ORIGIN_NAMES[origin], wrong && 'old'])].filter(Boolean).join(', ') : `Byte ${byte}, empty`);
   });
   for (const r of rows) r.cells.forEach((c, i) => {
     c.classList.toggle('on-left', joined(r.cells[i - 1], c));
@@ -184,6 +184,10 @@ function paintState() {
   $('foreign').hidden = !about.foreign;
   $('undo').hidden = !shelf.length;
   $('undo').textContent = about.mine ? 'My other file' : 'Back to my file';
+  // A long file can hide a value far below. These lines come from the bytes, so nothing can hide there.
+  const { lines, standard } = good ? onCard(good.card) : { lines: [] };
+  $('facts').hidden = !lines.length;
+  $('facts').replaceChildren(...wrong ? [make('b', '', 'Old bytes')] : [], make('ul', '', ...lines.map(line => make('li', '', ...line.flatMap(([words, higher], i) => [i ? ' ' : '', make('span', higher ? 'higher' : '', words + (line[i + 1] ? ',' : ''))])))), ...standard ? [make('p', '', standard)] : []);
   for (const b of keys) {
     const n = good ? good.origins.reduce((sum, o) => sum + (o == b.dataset.o), 0) : 0;
     b.lastElementChild.textContent = n;
@@ -222,6 +226,11 @@ function paintSelection(changed) {
     el.classList.toggle('wrong', wrong?.line === i + 1);
   });
   readout(bytes);
+  // The panel at the bottom has a new height now. What has the focus must not end up behind it.
+  document.documentElement.style.scrollPaddingBottom = `${$('readout').offsetHeight + 6}px`;
+  const focused = document.activeElement;
+  if (focused !== area && $('main').contains(focused) && !$('readout').contains(focused)) focused.scrollIntoView({ block: 'nearest' });
+  tell();
   placeNudge();
   placeNote();
   trace = { lines: wrong ? [] : lines, changed: new Set(changed) };
@@ -265,6 +274,14 @@ function readout(bytes) {
     if (!fields.length) more.append(whyNothing(sel.line, now));
     words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || 'Empty line')), make('p', '', said + hiddenNote(sel.line)), more);
   }
+}
+/** Reads the sentence in the panel to a screen reader, a moment later. The name and the value of
+    a byte are in its label, and a mistake has its own message, so only the rest is said here. */
+function tell() {
+  clearTimeout(tell.timer);
+  if (document.activeElement === document.body) return;
+  const words = sel.line && wrong ? '' : $('words').children[1]?.textContent ?? '';
+  if ($('told').textContent !== words) tell.timer = setTimeout(() => { $('told').textContent = words; }, 500);
 }
 const realLine = n => signs.read(area.value.split('\n')[n - 1] ?? '');
 const lineText = n => { const t = spelled(realLine(n).slice(0, 200)).trim(); return t.length > 46 ? t.slice(0, 45) + '…' : t; };

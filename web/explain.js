@@ -96,6 +96,31 @@ export function aboutByte(byte, { index, card, origins }) {
   };
 }
 
+/** What a motherboard finds on the card, read from its bytes and never from the file:
+    { lines, standard }. A line is a list of [words, higher]. `standard` is what ordinary DDR5 uses, if a voltage is higher. */
+export function onCard(card) {
+  const lines = [], volt = (key, b, usual) => [`${key} ${(millivolts(b) / 1000).toFixed(2)} V`, millivolts(b) > usual];
+  let high = false, pump = false;
+  for (const [format, name, at, letters] of [['xmp', 'XMP', 640, '\x0C\x4A\x30'], ['expo', 'EXPO', 832, 'EXPO']]) {
+    if ([...letters].some((c, i) => card[at + i] !== c.charCodeAt())) continue;
+    for (const n of [0, 1]) {
+      const raw = key => { const f = FIELD_AT.find(g => g.kind === 'value' && g.key === key && g.profile === n && g.format === format); return f && stored(card, f); };
+      const tick = raw('tck_ps'), [vdd, vddq, vpp, vmc] = ['vdd_mv', 'vddq_mv', 'vpp_mv', 'vmc_mv'].map(raw);
+      if (!tick) continue; // SPEC.md, section 5: then the profile isn't there
+      // A card holds the length of a tick. The speed is the multiple of 100 that gives this length, or else what it really is.
+      const round = Math.floor(2e4 / tick) * 100, speed = round && Math.floor(2e6 / round) === tick ? round : Math.round(2e6 / tick);
+      const line = [[`${name} ${n + 1}: ${speed} MT/s`], [`CL ${2 * Math.round(raw('taa_ps') / tick / 2)}`], volt('VDD', vdd, 1100), volt('VDDQ', vddq, 1100)];
+      if (millivolts(vpp) !== 1800) line.push(volt('VPP', vpp, 1800));
+      if (vmc !== undefined && millivolts(vmc) !== 1100) line.push([volt('VMC', vmc)[0]]); // DDR5 has no standard for it, so nothing to compare
+      lines.push(line);
+      high ||= Math.max(millivolts(vdd), millivolts(vddq)) > 1100;
+      pump ||= millivolts(vpp) > 1800;
+    }
+  }
+  const standard = [high && '1.10 V', pump && 'VPP 1.80 V'].filter(Boolean).join(', ');
+  return { lines, standard: standard && `Standard DDR5: ${standard}` };
+}
+
 const LINES = Object.assign(Object.create(null), {
   ofp: 'The version of the format. It must stand first.',
   formats: 'Which formats to write: "xmp+expo", "xmp" or "expo".',
