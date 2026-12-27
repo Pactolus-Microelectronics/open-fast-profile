@@ -55,7 +55,7 @@ pub enum ErrorKind {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Error {
     /// Line number, counted from 1.
-    pub line: u16,
+    pub line: u32,
     /// The reason.
     pub kind: ErrorKind,
 }
@@ -81,6 +81,6 @@ impl fmt::Display for Error {
 }
 impl core::error::Error for Error {}
 /// Short for `Err`, because every refusal needs it.
-pub(crate) const fn no<T>(line: u16, kind: ErrorKind) -> Result<T, Error> {
+pub(crate) const fn no<T>(line: u32, kind: ErrorKind) -> Result<T, Error> {
     Err(Error { line, kind })
 }

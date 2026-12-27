@@ -185,11 +185,11 @@ fn text_of_extreme_length() {
     assert!(list(1).is_ok() && list(64).is_ok());
     assert_eq!(list(65), Err(ErrorKind::Form));
 
-    // Line numbers have 16 bits. They stop at the end and don't start again at 0.
+    // A file may be longer than 16 bits can count.
     let empty_lines = "\n".repeat(70_000);
     assert!(write_or_unchanged(&format!("{empty_lines}{FILE}{empty_lines}"), &blank()).is_ok());
     let late = write_or_unchanged(&format!("{empty_lines}{FILE}x"), &blank());
-    assert_eq!(late, Err(Error { line: u16::MAX, kind: ErrorKind::Form }));
+    assert_eq!(late, Err(Error { line: 70_001 + FILE.lines().count() as u32, kind: ErrorKind::Form }));
 }
 
 /// An output with room for a number of bytes.

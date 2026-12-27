@@ -66,7 +66,7 @@ enum At {
 /// An `[[unknown]]` that isn't finished yet, because `at` and `bytes` are two lines.
 #[derive(Default)]
 struct Loose {
-    line: u16,
+    line: u32,
     at: Option<u32>,
     bytes: Option<([u32; 64], usize)>,
 }
@@ -94,9 +94,9 @@ impl Loose {
 pub(crate) fn parse(text: &str) -> Result<File, Error> {
     let mut file = File::new();
     let (mut at, mut started, mut formats) = (At::Top, false, false);
-    let (mut xmp, mut expo, mut proof, mut proof_keys) = (false, false, 0_u16, 0_u8);
+    let (mut xmp, mut expo, mut proof, mut proof_keys) = (false, false, 0_u32, 0_u8);
     let mut loose = Loose::default();
-    let mut line = 0_u16;
+    let mut line = 0_u32;
     for raw in text.lines() {
         line = line.saturating_add(1);
         let s = code(raw);

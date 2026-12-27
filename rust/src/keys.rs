@@ -87,7 +87,7 @@ impl Table {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Profile {
     /// Where it begins in the file, for messages.
-    pub(crate) line: u16,
+    pub(crate) line: u32,
     pub(crate) name: Option<([u8; NAME], usize)>,
     pub(crate) t: [Table; 3],
 }

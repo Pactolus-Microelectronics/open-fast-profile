@@ -39,7 +39,7 @@ fn io() -> MutexGuard<'static, Io> {
 
 /// 0 is success. Otherwise the kind of the refusal, and the line of the file above it.
 fn code(e: ofp::Error) -> u32 {
-    e.kind as u32 | u32::from(e.line) << 8
+    e.kind as u32 | e.line << 8
 }
 
 /// Writes into a fixed area and stops when it is full.

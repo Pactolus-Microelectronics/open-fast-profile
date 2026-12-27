@@ -145,7 +145,7 @@ def check_card(card):
 
 NUMBER = r"(?:0x[0-9A-Fa-f]+|0|[1-9][0-9]{0,9})"
 VALUE = rf'{NUMBER}|"[ !#-\[\]-~]*"|true|false|\[[ \t]*{NUMBER}(?:[ \t]*,[ \t]*{NUMBER})*[ \t]*\]'
-LINE = re.compile(r"[ \t]*(?:(?P<table>\[[A-Za-z0-9_.-]+\]|\[\[[A-Za-z0-9_.-]+\]\])"
+LINE = re.compile(r"(?:(?P<table>\[[A-Za-z0-9_.-]+\]|\[\[[A-Za-z0-9_.-]+\]\])"
                   rf"|(?P<key>[A-Za-z0-9_-]+)[ \t]*=[ \t]*(?P<value>{VALUE}))?"
                   r"[ \t]*(?:#[^\x00-\x08\x0A-\x1F\x7F]*)?")
 
@@ -163,7 +163,7 @@ def parse(source):
     file = {"top": {}, "profiles": [], "unknown": []}
     header, table, opened = "top", file["top"], []
     for line, content in enumerate(source.replace("\r\n", "\n").split("\n"), 1):
-        match = LINE.fullmatch(content)
+        match = LINE.fullmatch(content.lstrip(" \t"))
         if not match:
             fail(line, "this isn't one of the forms that OFP allows")
         key = match["key"]
