@@ -160,7 +160,8 @@ def main():
     suite = ROOT / "suite"
     bases = [load(suite / f"card-{c}.hex")[0] for c in "ab"]
     seeds = [p.read_text("utf-8") for p in sorted((suite / "write").glob("*.toml"))]
-    lines = LINES + [x for p in sorted((suite / "refuse").glob("*.toml")) for x in p.read_text("utf-8", "replace").split("\n")]
+    lines = [x for p in sorted((suite / "refuse").glob("*.toml")) for x in p.read_text("utf-8", "replace").split("\n")]
+    lines += LINES * (len(lines) // len(LINES) + 1)  # half of all, however many cases the suite has
     cards = [load(p)[0] for p in sorted((suite / "read").glob("*.hex"))]
 
     # All random choices happen here, in one order. The comparing below runs side by side.
