@@ -1,18 +1,21 @@
 # Open Fast Profile (OFP)
 
-**One small text file for the fast settings of a DDR5 memory stick. A tool turns it into the bytes of
-Intel XMP 3.0 and AMD EXPO, and back.**
+Memory sticks can run faster than the basic standard, but only if the computer finds the right
+settings stored on the stick. They stand in a small chip on the stick, as 1,024 bytes that we call its
+**card**. Intel's format for them is called XMP, and AMD's is called EXPO.
 
-**Does it work?** For the bytes, yes: on a public dump of a TEAMGROUP stick, our example file gives
-back every byte that the factory wrote, and [you can check that](#check-our-claim). In a computer,
-we don't know: **we haven't started one with a card made this way.** This is version 0.1, a draft
-for comments.
+**OFP is one small text file for these settings. A tool turns it into the bytes of XMP 3.0 and EXPO, and
+back.** It is for people who write firmware, tools or tests for DDR5 memory.
+
+**Does it work?** For the bytes, yes: with the public card of a TEAMGROUP stick, our example file gives
+back every byte that the factory wrote, and [you can check that](#check-our-claim). In a computer, we
+don't know: **we haven't started one with a card made this way.** This is version 0.1, a draft for comments.
 
 **[Try it in your browser.](https://pactolus-microelectronics.github.io/open-fast-profile/)** Nothing to install.
 
-**Try it on your computer, in one minute.** You need Python 3.9 or newer and
+**Try it on your computer, in one minute.** You need Python 3.9 or newer, but no memory stick. Download
 [these files](https://github.com/Pactolus-Microelectronics/open-fast-profile/archive/refs/heads/main.zip),
-but no memory stick. Unpack them, open a terminal in that folder, and run:
+unpack them, open a terminal in the folder that holds `ofp.py`, and run:
 
 ```sh
 python -c "open('card.bin', 'wb').write(bytes.fromhex(open('suite/card-a.hex').read()))"
@@ -27,16 +30,13 @@ On Linux and macOS, write `python3` in place of every `python`, also after `--`.
 
 ## What these commands do
 
-1. The first one makes a card: a raw file of 1,024 bytes, as a dump of a real stick would be. This one is
-   made up and comes from the test suite.
+1. The first one makes a card. It is made up and comes from the test suite.
 2. `write` puts both formats on it. It says nothing when all is well.
 3. `read` turns the new card back into text. Open `fast.ofp.toml`: it holds the numbers of the example.
-4. The last one tests the Python tool and ends with `152 of 152 cases passed`. It takes about half a
+4. The last one tests the Python tool and ends with `153 of 153 cases passed`. It takes about half a
    minute, and longer on a busy computer.
 
-They are the same in Bash, PowerShell and the Windows command prompt. They only change files.
-**They never write to a memory stick**, and you shouldn't write a result to one unless you can restore the
-old card with a programmer.
+They are the same in Bash, PowerShell and the Windows command prompt. None of them touches a memory stick.
 
 ## The file
 
@@ -53,17 +53,15 @@ tras = 78
 vdd_mv = 1250
 ```
 
-This is a complete file. What it doesn't say comes from the card or from a rule in
-[`SPEC.md`](SPEC.md). More files are in [`examples/`](examples/): numbers that makers print, not a
-promise that they run on your computer.
+What it doesn't say comes from the card or from a rule in [`SPEC.md`](SPEC.md). More files are in
+[`examples/`](examples/): numbers that makers print, not a promise that they run on your computer.
 
 ## Why
 
-A memory stick stores its fast settings in two formats. Intel owns XMP and AMD owns EXPO. [AMD calls
+Two formats hold nearly the same numbers in different places. Intel owns XMP and AMD owns EXPO. [AMD calls
 EXPO open and
 royalty-free](https://www.tweaktown.com/news/88198/amd-announces-expo-technology-overclock-your-ddr5-ram-with-zen-4-cpu/index.html),
-but we found no official public description of the bytes of either one. Open-source projects have to
-work them out from dumps, each one again.
+but we found no official public description of the bytes of either one.
 
 OFP is not a third format for motherboards to learn. It becomes the bytes that they already read.
 
@@ -72,26 +70,28 @@ OFP is not a third format for motherboards to learn. It becomes the bytes that t
 | | |
 | --- | --- |
 | [`SPEC.md`](SPEC.md) | The format, and every byte that it becomes |
-| [`suite/`](suite/) | 152 test cases that any tool can run |
+| [`suite/`](suite/) | 153 test cases that any tool can run |
 | [`ofp.py`](ofp.py) | A readable implementation. Python 3.9 or newer, no packages needed |
 | [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies. It builds for a Cortex-M4 |
+| [`c/`](c/) | A C99 library, also for firmware, and [how to build it](c/README.md) |
 | [`tools/difftest.py`](tools/difftest.py) | Compares tools on random files and cards |
 | [`examples/`](examples/) | Files to start from |
 
 The first user is [Keyway](https://github.com/Pactolus-Microelectronics/keyway), a repair tool for
-these cards on an STM32 board.
+these cards on an STM32 board. Both repositories belong to Pactolus Microelectronics.
 
 ## Use your own card or tool
 
-A card is a raw dump of 1,024 bytes.
+> **Warning.** `write` deletes XMP profile 3 and the first user profile, if the card has them. Don't write the
+> new card to a memory stick. A wrong voltage can damage the stick, and a wrong card can stop it from starting.
 
 ```sh
 python ofp.py read my-card.bin my-card.ofp.toml
 python ofp.py write my-card.ofp.toml my-card.bin new-card.bin
 ```
 
-Your own tool needs the same two commands. It ends with 0 when it is done. When it refuses, it ends
-with 2 and leaves no file.
+A tool ends with 0 when it is done. When it refuses, it ends with 2 and writes nothing; an older output
+file stays.
 
 ```sh
 python suite/run.py -- your-tool
@@ -104,39 +104,37 @@ The second line lets it compete with ours on random files and cards. That takes 
 
 **You can repeat this:**
 
-- Both tools, in Rust and in Python, pass all cases of the suite.
-- At commit `e98af02` they gave the same answer on 10,000 random files and 4,000 random cards: seeds 101
-  to 104, each with `--files 2500 --cards 1000`. Most of these are damaged on purpose and must be refused.
-  [CONTRIBUTING](CONTRIBUTING.md#change-the-code) shows how to run the comparison.
-  One difference is known, and this run can't show it: with a control character in a comment, the
-  Python tool refuses the file and the Rust tool accepts it.
+- All three tools, in Python, Rust and C, pass all cases of the suite.
+- **TODO BEFORE THE RELEASE: XXX random files and XXX random cards, commit XXXXXXX, seeds XXX.** The three
+  tools refused the same ones and gave the same bytes. The text that they write for a card can differ.
 - One real product, the TEAMGROUP kit [below](#check-our-claim): every byte, without any `[[unknown]]`.
 
-**You can't repeat this.** We have dumps of six products with a fast profile. One is the public one below.
-The other five are private, and we have no permission to publish them:
+**You can't repeat this.** We have dumps, which are copies of a card, of six products with a fast profile. One
+is the public one below. The other five are private, and we have no permission to publish them:
 
 - The five became an OFP file and came back byte for byte: TEAMGROUP 8000, GeIL 8000, Corsair 5600,
-  Crucial 5600 and G.Skill 6000. That alone proves little, because a file can carry unexplained bytes
-  in `[[unknown]]`. The honest number is how many it needed: **0 to 3 of 320 bytes** per card.
+  Crucial 5600 and G.Skill 6000. **0 to 3 of 320 bytes** per card had no key and went into `[[unknown]]`.
 - The few numbers of a profile, as in the file above, give all 320 bytes on the TEAMGROUP 8000 too.
-  On the other four products they give 223 to 293 of 320, because those makers chose some finer
-  values themselves.
 
-**Not tested, or not known:**
+**Not known:**
 
-- A computer that starts with a card made this way.
-- EXPO 1.2, RDIMM and CUDIMM.
-- What three header bytes of XMP (647 to 649) mean. The tools write `01 03 12`, and the playground marks
-  them as unexplained.
+- Whether a computer starts with a card made this way.
+- What bytes 647 to 649 of XMP mean. The tools write `01 03 12`.
+- What the key `boost` does, and what bits 1 and 5 of byte 837 in EXPO mean.
+
+**Not covered:** EXPO 1.2, XMP profile 3, the user profiles, RDIMM and CUDIMM.
 
 ### Check our claim
 
 The project [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) published two dumps
-of a TEAMGROUP T-Create Expert DDR5-6000 kit. We use one of them. Get them into this folder:
+of a TEAMGROUP T-Create Expert DDR5-6000 kit. We use one of them. With git, run this in our folder:
 
 ```
 git clone https://github.com/ubihazard/ddr5-spd-recovery
 ```
+
+Without git, download [their zip](https://github.com/ubihazard/ddr5-spd-recovery/archive/refs/heads/main.zip)
+and unpack it. Move the folder that holds `dumps` next to `ofp.py`, and name it `ddr5-spd-recovery`.
 
 Then let the example file write the fast settings again, and compare all 1,024 bytes. `write` first
 sets the old settings to zero, so nothing of them can slip through. The last line prints `True`.
@@ -147,25 +145,29 @@ python ofp.py write examples/ddr5-6000-cl38.ofp.toml factory.bin rebuilt.bin
 python -c "print(open('factory.bin', 'rb').read() == open('rebuilt.bin', 'rb').read())"
 ```
 
+> **Warning.** `rebuilt.bin` is only for comparing. Don't write it to a memory stick: a wrong voltage can damage
+> the stick, and a wrong card can stop it from starting. On another card, `write` also deletes XMP profile 3 and
+> the first user profile.
+
 The maker prints the numbers of the first profile. The second one isn't on its data sheet, so we
 took those numbers from the dump.
 
 ## How it was made
 
-The specification, the test suite, both tools and these texts were made with AI help (Claude). Things from
-the same source can share a mistake. A third tool, by a person who has never seen the first two, would be a
-better proof.
+The specification, the test suite, all tools and these texts were made with AI help (Claude). The C version
+was written from `SPEC.md` and the suite alone, by an AI that saw neither of the other two tools. It is
+still AI, so a tool by a person who has seen none of the three would be the better proof.
 
-The byte positions come from open-source projects, above all
-[DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor), and from the dumps. We used no confidential
-document.
+We took byte positions from the open-source program [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor)
+(GPL-3.0), but no code, and checked them on the dumps. We don't know where its authors got them. We used
+no confidential document.
 
 ## What is new here, and what isn't
 
 Turning XMP into EXPO isn't new: [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor) does it. On
 27 December 2026 we searched GitHub and the web for a text format for these profiles that belongs to
 no memory or processor maker and comes with a specification and a test suite. We found none. If you
-know one, please open an issue. We will link to it here.
+know one, please open an issue.
 
 ## Help
 
@@ -178,12 +180,12 @@ that you know from a confidential specification.
 | Part | Licence |
 | --- | --- |
 | `SPEC.md` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
-| All code: `ofp.py`, `rust/`, `tools/`, `suite/run.py` | Apache 2.0, see [`LICENSE`](LICENSE) |
-| Test cases and examples | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| All code: `ofp.py`, `rust/`, `c/`, `tools/`, `suite/run.py` | Apache 2.0, see [`LICENSE`](LICENSE) |
+| Test cases and examples, except the next row | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) |
+| The bytes of the TEAMGROUP card in case 02 of `suite/write/` and `suite/read/` | MIT, copyright Ubihazard, see [`LICENSES/MIT-ubihazard.txt`](LICENSES/MIT-ubihazard.txt). First published by [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) |
 
 Everybody may implement OFP, also in closed products. Please say "conforms to OFP 0.1" only if your
-tool passes the whole suite. The bytes behind write case 02 were first published by
-[ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) (MIT, copyright Ubihazard).
+tool passes the whole suite.
 
 XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc.
 This project isn't connected to, or approved by, Intel, AMD or JEDEC.

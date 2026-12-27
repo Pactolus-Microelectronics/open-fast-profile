@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 /// fewer means that a file got lost. Please raise a number when you add a case.
 const WRITE: usize = 66; // 33 files, each on card-a and on card-b
 const REFUSE: usize = 67;
-const READ: usize = 13;
+const READ: usize = 14;
 const READ_REFUSE: usize = 6;
 
 const PROFILES: std::ops::Range<usize> = AREA..AREA + AREA_LEN;
