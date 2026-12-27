@@ -8,11 +8,14 @@
    3. "Copied from byte X of the card" is tried out: every byte of the card's public part
       changes once, and exactly the bytes with that sentence must follow.
    4. The line above the board, "XMP 1: 6000 MT/s, CL 38, VDD 1.25 V", is read from the bytes.
-      Here it is built once more from the file, and both must be the same. */
+      Here it is built once more from the file, and both must be the same.
+   5. The files in attacks.mjs hide a voltage from these lines. Each must get the lines that stand there.
+   6. A byte that [[unknown]] writes gets the name of its place in SPEC.md. */
 import { readFileSync, readdirSync } from 'node:fs';
 import { load } from '../ofp.js';
 import { aboutByte, onCard } from '../explain.js';
 import { FIELD_AT, Index } from '../fields.js';
+import { attacks, count } from './attacks.mjs';
 
 const root = new URL('../../', import.meta.url), read = name => readFileSync(new URL(name, root), 'utf8');
 const ofp = await load(readFileSync(new URL('../dist/ofp.wasm', import.meta.url)));
@@ -30,7 +33,7 @@ function table(title) {
 const names = Array(320).fill('Unused'), places = Array(320);
 const put = (at, len, name) => names.fill(name, at - 640, at - 640 + len);
 const xmpHead = table('**Header, 64 bytes, from byte 640**'), xmp = table('**Profile, 64 bytes'), expoHead = table('**One block of 128 bytes, from byte 832**'), expo = table('**Profile, 40 bytes**');
-put(640, 3, xmpHead['0-2'].replaceAll('`', '')); put(643, 1, 'Which profiles'); put(645, 2, keys(xmpHead['5-6'])[0]); put(647, 3, 'Unexplained'); put(654, 48, 'Name'); put(702, 2, 'Checksum');
+put(640, 3, xmpHead['0-2'].replaceAll('`', '')); put(643, 1, 'Which profiles'); put(645, 2, keys(xmpHead['5-6'])[0]); put(647, 3, 'Unknown'); put(654, 48, 'Name'); put(702, 2, 'Checksum');
 const nine = keys(xmp['13-30']), groups = [...spec.slice(spec.indexOf('The eight groups at 31')).split('If `fine`')[0].matchAll(/`([a-z0-9_]+)`\s+\((\d+)\)/g)], eight = keys(expo['24-39'].split('numbers:')[1]);
 if (nine.length !== 9 || groups.length !== 8 || eight.length !== 8) fail('SPEC.md has another form than this test expects');
 for (const n of [0, 1]) {
@@ -115,7 +118,9 @@ for (const [name, text] of files) {
     higher.push(vdd > 1100 || vddq > 1100, vpp > 1800 && 'VPP');
     marked.push(...[['VDD', vdd, 1100], ['VDDQ', vddq, 1100], ['VPP', vpp, 1800]].filter(([, mv, usual]) => mv > usual).map(([k, mv]) => `${k} ${volt(mv)}`));
   }
-  const got = onCard(now.card), said = got.lines.map(l => l.map(([words]) => words).join(', '));
+  const own = new Set([...text.matchAll(/^at = (\w+).*\nbytes = \[(.*?)\]/gm)].flatMap(([, at, list]) => list.split(',').map((_, i) => Number(at) + i)));
+  if (own.size) want.push(count(own.size));
+  const got = onCard(now, ofp.check), said = got.lines.map(l => l.map(([words]) => words).join(', '));
   if (said.join('\n') !== want.join('\n')) fail(name, `\n  the page says ${said.join(' | ')}\n  the file says ${want.join(' | ')}`);
   const bold = got.lines.flat().filter(([, up]) => up).map(([words]) => words);
   if (bold.join() !== marked.join()) fail(name, `marked as higher: ${bold}, and it should be ${marked}`);
@@ -123,5 +128,29 @@ for (const [name, text] of files) {
   if (got.standard !== (standard && `Standard DDR5: ${standard}`)) fail(name, `the standard is ${got.standard}`);
   lines += want.length;
 }
-console.log(`320 names and places, ${numbers} numbers, ${copies} copied bytes, ${lines} lines about a profile, ${bad} wrong sentences`);
+
+/* ---- 5. ---- */
+const hidden = attacks(text => write(text, base).card);
+for (const [name, [text, want]] of Object.entries(hidden)) {
+  const now = write(text, base);
+  if (!now) { fail(name, 'is refused'); continue; }
+  const said = onCard(now, ofp.check).lines.map(l => l.map(([words]) => words).join(', '));
+  if (said.join('\n') !== want.join('\n')) fail(name, `\n  the page says ${said.join(' | ') || 'nothing'}\n  the bytes say ${want.join(' | ')}`);
+  lines += want.length;
+}
+
+/* ---- 6. ---- */
+const sealed = [702, 703, 766, 767, 830, 831, 958, 959, 704, 705, 706, 708, 768, 769, 770, 772, 842, 843, 844, 882, 883, 884];
+let carried = 0;
+for (let b = 640; b < 960; b++) {
+  const now = write(`${all}[[unknown]]\nat = ${b}\nbytes = [${full.card[b] ^ 1}]\n`, base), want = names[b - 640];
+  if (!now !== sealed.includes(b)) fail(`[[unknown]] at ${b} is ${now ? 'accepted' : 'refused'}`);
+  if (!now) continue;
+  const a = aboutByte(b, now), open = ['Unused', 'Unknown'].includes(want);
+  if (open ? a.value !== 'Unknown' : a.value !== want && !(['Name', 'EXPO', 'Revision'].includes(want) && a.value.startsWith(want))) fail(`byte ${b} from [[unknown]] is ${want}, and the page says ${a.value}`);
+  if (/Nobody has explained/.test(a.text) !== open || !/\[\[unknown\]\]/.test(a.text)) fail(`byte ${b} from [[unknown]], ${want}: ${a.text}`);
+  if (!open && FIELD_AT[b - 640].key && !a.text.includes(FIELD_AT[b - 640].key)) fail(`byte ${b} from [[unknown]]: no word about ${FIELD_AT[b - 640].key} in: ${a.text}`);
+  carried++;
+}
+console.log(`320 names and places, ${numbers} numbers, ${copies} copied bytes, ${carried} bytes from [[unknown]], ${lines} lines about a profile, ${bad} wrong sentences`);
 process.exit(bad ? 1 : 0);
