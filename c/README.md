@@ -14,7 +14,12 @@ specification is enough.
 ```
 make check        # needs GCC or Clang, and Python for the suite
 make fuzz
+make clean check SANITIZE=1     # stops at a wrong memory access or undefined behaviour (Linux)
+make clean fuzz SANITIZE=1
 ```
+
+On Windows the program is called `mingw32-make`, and `SANITIZE=trap` takes the place of
+`SANITIZE=1`: it finds undefined behaviour only, but it needs no extra library.
 
 The program ends with 0 when it is done, with 2 when it refuses a file or a card, and with 1 when it
 is used wrongly or can't read or write a file. It creates the output file only after everything has
@@ -23,7 +28,7 @@ worked.
 ## In firmware
 
 Copy `ofp.h` and `ofp.c`. They use no heap, no input or output, no global state and no recursion, and
-only three headers that every C compiler has. The library needs about 9 KB of code and 4 KB of
+only three headers that every C compiler has. The library needs about 9 KB of code and 3 KB of
 stack. On processors without a divide instruction, the compiler adds its own division function.
 
 `ofp_write()` changes the card in memory only. Section 7 of the specification says what a tool must
@@ -33,12 +38,14 @@ do before and after it writes to a real module.
 
 - **Nothing changes before everything is right.** `ofp_write()` builds the 320 bytes on the side and
   copies them to the card in its last step. A refusal can't leave a half-written card.
-- **One table holds every key**, with its range and the tables that take it. A new key is one line
-  there, plus its rule and its position.
+- **Tables, not branches.** One table holds every key with its range. Two more say where each value
+  is stored in XMP and in EXPO, and the writer and the reader share them, so the two can't disagree.
 - **`[[unknown]]` is a layer over the 320 bytes**, not a list. A file can have any number of them,
   and the library still needs no heap.
-- **The reader uses the writer.** It turns the card into settings, builds the bytes from them, and
-  puts every byte that differs into `[[unknown]]`. So it can't overlook a byte.
+- **The reader uses the writer.** It notes a value for every key, then drops each key that the
+  writer's rules give anyway: it builds the bytes without the key and looks if more of them are
+  wrong. What is still wrong at the end goes into `[[unknown]]`. So it can't overlook a byte. The
+  price is speed: it builds the 320 bytes 30 to 120 times for one card. On a PC that is about 1 ms.
 - **The reader checks itself.** It reads its own text back and compares all 320 bytes before it says
   "done". This doubles the work, but a wrong file is worse than a slow one.
 - **32 bits are enough.** The largest number that the rules can make is 255 × 2,000,000 =
