@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""Tests any tool against Open Fast Profile 0.1.
+
+  python suite/run.py -- python ofp.py
+  python suite/run.py -- path/to/your-tool
+
+The tool must understand two commands, and end with exit code 0 when it is done
+and with another code when it refuses:
+
+  your-tool write FILE CARD_IN CARD_OUT
+  your-tool read  CARD_IN FILE_OUT
+
+A card is a raw binary file of 1,024 bytes.
+"""
+import pathlib
+import subprocess
+import sys
+import tempfile
+
+HERE = pathlib.Path(__file__).resolve().parent
+
+
+def load(path):
+    """Hex files: one block of bytes after each comment line."""
+    blocks = [""]
+    for line in path.read_text().splitlines():
+        if line.startswith("#"):
+            blocks.append("")
+        else:
+            blocks[-1] += line
+    return [bytes.fromhex(b) for b in blocks if b.strip()]
+
+
+def main():
+    if "--" not in sys.argv or sys.argv[-1] == "--":
+        sys.exit(__doc__)
+    tool = sys.argv[sys.argv.index("--") + 1:]
+    cards = [load(HERE / f"card-{c}.hex")[0] for c in "ab"]
+    failed, total = [], 0
+    with tempfile.TemporaryDirectory() as folder:
+        card, text, out = (pathlib.Path(folder) / n for n in ("card", "file.ofp.toml", "out"))
+
+        def run(*args):
+            out.unlink(missing_ok=True)
+            done = subprocess.run([*tool, *map(str, args)], capture_output=True, text=True, timeout=60)
+            return done.returncode == 0 and out.exists()
+
+        def case(name, ok):
+            nonlocal total
+            total += 1
+            if not ok:
+                failed.append(name)
+                print("FAILED", name)
+
+        for file in sorted((HERE / "write").glob("*.toml")):
+            want = load(file.with_name(file.name.replace(".ofp.toml", ".hex")))
+            for base, area, letter in zip(cards, want, "ab"):
+                card.write_bytes(base)
+                right = base[:640] + area + base[960:]
+                case(f"write/{file.name} on card-{letter}", run("write", file, card, out) and out.read_bytes() == right)
+        card.write_bytes(cards[0])
+        for file in sorted((HERE / "refuse").glob("*.toml")):
+            case(f"refuse/{file.name}", not run("write", file, card, out))
+        for file in sorted((HERE / "read").glob("*.hex")):
+            original = load(file)[0]
+            card.write_bytes(original)
+            read = run("read", card, out)
+            if file.name.startswith("refuse"):
+                case(f"read/{file.name}", not read)
+                continue
+            if read:
+                text.write_bytes(out.read_bytes())
+                card.write_bytes(original[:640] + bytes(320) + original[960:])
+                read = run("write", text, card, out) and out.read_bytes() == original
+            case(f"read/{file.name}", read)
+    print(f"{total - len(failed)} of {total} cases passed")
+    sys.exit(bool(failed))
+
+
+if __name__ == "__main__":
+    main()

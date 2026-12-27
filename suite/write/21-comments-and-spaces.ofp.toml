@@ -1,0 +1,11 @@
+ofp = "0.1"   # version
+
+	# a comment
+[[profile]]
+name = "ONE"
+speed = 6400
+	cl=32# fast
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400

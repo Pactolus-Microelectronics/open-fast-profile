@@ -1,0 +1,21 @@
+[package]
+name = "open-fast-profile"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+description = "Writes one open text file as Intel XMP 3.0 and AMD EXPO profile bytes of a DDR5 SPD, and reads them back. no_std, no heap, no unsafe."
+repository = "https://github.com/Pactolus-Microelectronics/open-fast-profile"
+readme = "README.md"
+keywords = ["ddr5", "spd", "xmp", "expo", "no-std"]
+categories = ["embedded", "hardware-support", "no-std"]
+include = ["src/**", "README.md", "LICENSE"]
+
+[lib]
+name = "ofp"
+
+[[bin]]
+name = "ofp"
+path = "src/bin/ofp.rs"
+
+[dependencies]

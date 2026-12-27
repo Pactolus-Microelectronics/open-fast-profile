@@ -1,0 +1,24 @@
+# From the box of a TEAMGROUP T-Force DDR5-6000 kit.
+ofp = "0.1"
+
+[[profile]]
+name = "TG-6000-38-38-78"
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1250
+
+[[profile]]
+name = "TG-5600-40-40-84"
+speed = 5600
+cl = 40
+trcd = 40
+trp = 40
+tras = 84
+vdd_mv = 1200
+
+[evidence]
+kind = "label"
+source = "TEAMGROUP T-Force UD5-6000"

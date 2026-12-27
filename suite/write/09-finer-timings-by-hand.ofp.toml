@@ -1,0 +1,19 @@
+ofp = "0.1"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+fine = true
+trrd_l_ps = 5001
+tccd_l_ps = 5002
+tccd_l_wr_ps = 20003
+tccd_l_wr2_ps = 10004
+tfaw_ps = 11115
+tccd_l_wtr_ps = 10006
+tccd_s_wtr_ps = 2507
+trtp_ps = 7508

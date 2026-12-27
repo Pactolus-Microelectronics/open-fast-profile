@@ -1,0 +1,10 @@
+ofp = "0.1"
+
+[[profile]]
+name = "ONE"
+speed = 3200
+cl = 32
+trcd = 20
+trp = 20
+tras = 52
+vdd_mv = 1400

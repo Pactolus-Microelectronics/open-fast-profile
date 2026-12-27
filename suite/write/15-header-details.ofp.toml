@@ -1,0 +1,17 @@
+ofp = "0.1"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+
+[xmp]
+pmic = [0x15, 0x8A]
+pad = 0
+
+[expo]
+revision = "1.1"
