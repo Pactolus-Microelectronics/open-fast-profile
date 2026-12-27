@@ -21,6 +21,10 @@ make clean fuzz SANITIZE=1
 On Windows the program is called `mingw32-make`, and `SANITIZE=trap` takes the place of
 `SANITIZE=1`: it finds undefined behaviour only, but it needs no extra library.
 
+Always run both, `check` and `fuzz`. The suite takes every exit code except 0 for a refusal, so it
+can't see a crash there. The fuzz test first tries all files and cards of the suite unchanged, and
+it stops at a crash.
+
 The program ends with 0 when it is done, with 2 when it refuses a file or a card, and with 1 when it
 is used wrongly or can't read or write a file. It creates the output file only after everything has
 worked.

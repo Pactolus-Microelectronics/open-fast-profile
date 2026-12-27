@@ -432,6 +432,16 @@ int main(int argc, char **argv)
     printf("%lu files and %lu cards to start from\n", (unsigned long)text_count,
            (unsigned long)card_count);
 
+    /*
+     * Round 0: everything as it is. suite/run.py can't tell a crash from a refusal, because both end
+     * with an exit code that isn't 0. Here a crash stops the whole test.
+     */
+    for (size_t i = 0; i < text_count; i++)
+        for (size_t c = 0; c < 2; c++)
+            check_write(&texts[i], cards[c].bytes, OFP_CARD_SIZE, 0, &longest);
+    for (size_t i = 0; i < card_count; i++)
+        check_read(cards[i].bytes, OFP_CARD_SIZE, 0, &longest);
+
     for (unsigned long round = 1; round <= count; round++) {
         size_t size;
         uint8_t *card = edit_card(&cards[below(card_count)], &size);
