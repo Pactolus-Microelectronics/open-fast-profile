@@ -5,6 +5,11 @@
 #   python -m http.server 8000 --directory web/dist
 set -euo pipefail
 cd "$(dirname "$0")"
+# Rust writes the path of a source file into its messages for a crash. The start of that path is the
+# folder of whoever builds, so it becomes a dot. Windows programs know the folder by another name than Bash.
+here=$(cd .. && pwd)
+if command -v cygpath > /dev/null; then here=$(cygpath -w "$here"); fi
+export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$here=."
 cargo build --release --locked --target wasm32-unknown-unknown
 rm -rf dist
 mkdir dist
@@ -14,4 +19,11 @@ cp index.html *.css *.js *.svg *.woff dist/
 # The starting card and file come from the suite and the examples, so there is no second copy to forget.
 cp ../suite/card-a.hex dist/card.hex
 cp ../examples/ddr5-6000-cl38.ofp.toml dist/example.ofp.toml
+# The files become public, so none may name a folder of the person who built them.
+if found=$(grep -raoiE '[/\\](users|home|root)[/\\][[:print:]]{0,60}' dist); then
+  rm -rf dist
+  echo "web/dist would name a folder of this computer, so it was deleted:" >&2
+  echo "$found" >&2
+  exit 1
+fi
 echo "web/dist is ready: $(du -sk dist | cut -f1) KB"
