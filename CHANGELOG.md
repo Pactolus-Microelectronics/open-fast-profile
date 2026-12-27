@@ -7,7 +7,7 @@ The specification and the tools carry the same version number.
 The first version. It is a draft for comments.
 
 - `SPEC.md`: the file format, and every byte that it becomes in XMP 3.0 and EXPO 1.0
-- `suite/`: test cases for any tool, with a program that runs them
+- `suite/`: 152 test cases for any tool, with a program that runs them
 - `ofp.py`: an implementation in Python, one file, without packages
 - `rust/`: the crate `open-fast-profile`, without the standard library, a heap or unsafe code
 - `tools/difftest.py`: compares tools on random files and cards
