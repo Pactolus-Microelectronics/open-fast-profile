@@ -221,9 +221,9 @@ function paintState() {
    part new, also if the old bytes come back later. So it never matters how a file got here. */
 let facts = { of: '', unseen: new Set() }, asked = -Infinity;
 function paintFacts() {
-  const { lines, standard } = good ? onCard(good, ofp.check) : { lines: [] }, of = `${good?.card} ${JSON.stringify(lines)}`;
+  const { lines, standard } = good ? onCard(good, ofp.check, base.card) : { lines: [] }, of = `${good?.card} ${JSON.stringify(lines)}`;
   if (of !== facts.of) {
-    const list = lines.map(({ side, words, volts }) => make('li', volts.length ? `${side} look` : side, make('span', '', words), ...volts.flatMap(([volt, higher], i) => [' ', make('span', higher ? 'volt higher' : 'volt', volt + (volts[i + 1] ? ',' : ''))])));
+    const list = lines.map(({ side, words, volts, lost }) => make('li', volts.length || lost ? `${side} look` : side, make('span', lost ? 'higher' : '', words), ...volts.flatMap(([volt, higher], i) => [' ', make('span', higher ? 'volt higher' : 'volt', volt + (volts[i + 1] ? ',' : ''))])));
     $('facts').replaceChildren(...good ? [make('ul', '', ...list)] : [], ...good && !standard ? [] : [make('p', '', standard ?? 'No bytes yet, so there is no voltage to show.')]);
     facts = { of, unseen: new Set($('facts').querySelectorAll('.look span')) };
   }
@@ -640,8 +640,8 @@ async function open(file) {
     // The card is the reader's own from now on, so the example on it is worth keeping. A stranger's file stays a stranger's.
     show({ text: fileText(), base: own, about: { ...about, mine: about.mine || !about.foreign, link: '' } });
     // A profile without a clock counts as absent, but its bytes can still hold a voltage.
-    const left = bytes.subarray(640, 960).some(b => b && b !== 255);
-    return say(`${name} has no fast profile ${left ? 'that OFP can read, but bytes 640 to 959 aren\'t empty' : 'yet'}. ${stays} stays, and is written on this card now.`);
+    const left = bytes.subarray(640).some(b => b && b !== 255);
+    return say(`${name} has no fast profile ${left ? 'that OFP can read, but bytes 640 to 1023 aren\'t empty' : 'yet'}. ${stays} stays, and is written on this card now.`);
   }
   say(`${name}: ${whyNotCard(answer, bytes, ofp.check)} Nothing has changed.`, { bad: true });
 }

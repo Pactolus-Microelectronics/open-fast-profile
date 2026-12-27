@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toHash } from '../link.js';
 import { load } from '../ofp.js';
-import { attacks } from './attacks.mjs';
+import { attacks, userProfile } from './attacks.mjs';
 import { browser as launch, serve } from './serve.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url)), folder = mkdtempSync(join(tmpdir(), 'ofp-'));
@@ -568,6 +568,36 @@ const cases = {
     assert.doesNotMatch(await page.textContent('#facts'), /832|XMP 3|unknown/, 'nothing to say about empty bytes');
   },
 
+  async 'the user profiles on the reader\'s own card are named, and nothing is lost without a word'(open) {
+    const line = (from, to) => `As an XMP user profile, bytes ${from} to ${to} hold VDD 2.10 V, VDDQ 2.10 V, VMC 2.10 V`;
+    const lost = 'Your card has an XMP user profile in bytes 896 to 959. The new card loses it.';
+    const all = page => page.locator('#facts li').allTextContents();
+    // Bytes 960 to 1023 aren't part of the 320 bytes, but the new card keeps them. So its voltages count.
+    const behind = Buffer.from(cardA), both = Buffer.from(python('formats = "xmp"\n'.replace(/^/, 'ofp = "0.1"\n') + stick(1100)));
+    behind.set(userProfile(), 960); both.set(userProfile(), 896); both.set(userProfile(), 960);
+    const page = await open(toHash(calm));
+    await choose(page, file('behind.bin', behind));
+    assert.match(await status(page), /^behind\.bin has no fast profile that OFP can read, but bytes 640 to 1023 aren't empty\./);
+    assert.deepEqual((await all(page)).slice(0, 1), [line(960, 1023)]);
+    assert.match(await page.textContent('#facts'), /Standard DDR5: 1\.10 V/);
+    assert.ok(!(await all(page)).includes(lost), 'nothing is lost here');
+    // Its own file keeps the profile at 896. The file from the link writes EXPO over it.
+    await choose(page, file('both.bin', both));
+    assert.deepEqual((await all(page)).slice(0, 2), [line(896, 959), line(960, 1023)]);
+    assert.ok(!(await all(page)).includes(lost));
+    await page.click('#undo');
+    assert.equal(await text(page), calm);
+    assert.deepEqual((await all(page)).slice(0, 2), [lost, line(960, 1023)]);
+    const { body } = await saveCard(page);
+    assert.deepEqual(body, tool(calm, both));
+    // An erased card and the numbers of card B aren't profiles.
+    const erased = Buffer.from(cardA); erased.fill(255, 640);
+    for (const card of [erased, hexCard('suite/card-b.hex')]) {
+      await choose(page, file('other.bin', card));
+      assert.doesNotMatch(await page.textContent('#facts'), /user profile/);
+    }
+  },
+
   async 'stacked accents stay inside the panel and the message'(open) {
     // The same page twice, once with 60 accents on one letter. Outside of the line itself, no point may differ.
     for (const line of ['cl = 38 # a', 'cl = 38 a']) {
@@ -960,7 +990,7 @@ const cases = {
     // Both profiles look absent, but their bytes hold 1.50 V. "No fast profile yet" would hide that.
     const card = tool(attacks(t => tool(t))['no clock in both formats'][0]), page = await open();
     await choose(page, file('quiet.bin', card));
-    assert.match(await status(page), /^quiet\.bin has no fast profile that OFP can read, but bytes 640 to 959 aren't empty\. The example stays, and is written on this card now\.$/);
+    assert.match(await status(page), /^quiet\.bin has no fast profile that OFP can read, but bytes 640 to 1023 aren't empty\. The example stays, and is written on this card now\.$/);
     await right(page, tool(example, card));
     await choose(page, file('blank.bin', cardA));
     assert.match(await status(page), /^blank\.bin has no fast profile yet\./);
@@ -1190,6 +1220,23 @@ const cases = {
   },
 
   /* ---- for everybody ---- */
+
+  async 'browser zoom makes every text larger'(open) {
+    const page = await open(), texts = ['#intro p', '#mirror', '#link', '#facts li', '.cell', '#words p', '.label', '#legend button', 'footer p', '.go'];
+    for (const [width, height] of [[2560, 1300], [1920, 950], [1536, 810], [1366, 657]]) {
+      let before = null, first;
+      // A zoom of 150 percent is a window of two thirds. What counts is the size on the glass.
+      for (const zoom of [1, 1.1, 1.25, 1.5, 1.75, 2]) {
+        await page.setViewportSize({ width: Math.round(width / zoom), height: Math.round(height / zoom) });
+        const sizes = await page.evaluate(all => all.map(s => parseFloat(getComputedStyle(document.querySelector(s)).fontSize)), texts), now = sizes.map(s => s * zoom);
+        first ??= now;
+        // The buttons in the panel get smaller where the page takes the form of a phone, and are still far above 150 percent.
+        now.forEach((s, i) => assert.ok(!before || s > before[i] || texts[i] === '.go', `${texts[i]} on ${width} pixels: ${s.toFixed(1)} at ${zoom * 100} percent, and ${before?.[i].toFixed(1)} before`));
+        before = now;
+      }
+      before.forEach((s, i) => assert.ok(s >= first[i] * 1.5, `${texts[i]} on ${width} pixels: 200 percent makes ${(s / first[i] * 100).toFixed(0)}`));
+    }
+  },
 
   async 'the panel never hides what has the focus'(open) {
     for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 640 }, { width: 683, height: 384 }, { width: 1366, height: 657 }]) {

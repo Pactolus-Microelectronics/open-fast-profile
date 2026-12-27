@@ -17,6 +17,11 @@ const absent = (name, volts) => `${name} looks absent, but its bytes hold VDD ${
 export const count = n => `[[unknown]] writes ${n} of the 320 bytes`;
 const user = (vdd, more = '') => `As an XMP user profile, bytes 896 to 959 hold VDD ${vdd} V, VDDQ ${vdd} V${more}`;
 
+/** A user profile of XMP as a real card has it, with 2.10 V and a right checksum. It belongs to bytes 896 or 960. */
+export function userProfile() {
+  const body = [0x30, 0x42, 0x42, 0, 0x42, 0x4D, 1, 0, 2, ...Array(53).fill(0)], sum = crc(body);
+  return Uint8Array.from([...body, sum & 255, sum >> 8]);
+}
 /** An XMP profile of 64 bytes. All its voltages except VPP are 2.10 V, more than any key allows. */
 const block = [0x30, 0x42, 0x42, 0, 0x42, 0x4D, 1, 0, 2, 0, 0, 0, 0, 0x6E, 0x31, 0x6E, 0x31, 0x6E, 0x31, 0x76, 0x65, 0xE4, 0x96, 0x30, 0x75, 0x27, 1, 0xA0, 0, 0x82, ...Array(30).fill(0), 2, 0];
 /** Four voltage bytes in a row can spell EXPO. This is a third XMP profile with a right checksum that starts with these letters. */
@@ -36,6 +41,8 @@ export function attacks(write) {
       ['XMP 3 is switched on in byte 643, and its bytes hold VDD 3.20 V, VDDQ 2.80 V, VPP 2.25 V', line('XMP 1'), count(59)]],
     'the EXPO block is a third XMP profile too': [both + unknown(643, [5]) + unknown(894, seal(normal, 832, 894)),
       ['XMP 3 is switched on in byte 643, and its bytes hold VDD 3.20 V, VDDQ 2.80 V, VPP 2.25 V, VMC 0.80 V', line('XMP 1', '1.25'), line('EXPO 1', '1.25'), count(3)]],
+    'the EXPO block is a third XMP profile that isn\'t switched on': [both + unknown(894, seal(normal, 832, 894)),
+      ['XMP 3 looks absent, but its bytes hold VDD 3.20 V, VDDQ 2.80 V, VPP 2.25 V, VMC 0.80 V', line('XMP 1', '1.25'), line('EXPO 1', '1.25'), count(2)]],
     'a third XMP profile that isn\'t switched on': [xmpOnly + profile(1100) + unknown(832, block.slice(0, 10)) + unknown(845, block.slice(13, 50)) + unknown(885, block.slice(53)),
       ['XMP 3 looks absent, but its bytes hold VDD 2.10 V, VDDQ 2.10 V, VMC 2.10 V', line('XMP 1'), count(56)]],
     'a third XMP profile without voltages': [xmpOnly + profile(1100) + unknown(643, [5]), ['XMP 3 is switched on in byte 643, and its bytes hold VDD 0.00 V, VDDQ 0.00 V, VPP 0.00 V, VMC 0.00 V', line('XMP 1'), count(1)]],

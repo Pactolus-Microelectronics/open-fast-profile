@@ -120,13 +120,17 @@ export function aboutByte(byte, { index, card, origins }) {
 /** Is this byte written by [[unknown]]? The module says so. It gives three bytes that nobody can explain the same mark. */
 const direct = ({ index, origins }, byte) => origins[byte - AREA] === 5 && (FIELD_AT[byte - AREA].kind !== 'unconfirmed' || !!index.carried(byte));
 
+/** Does an XMP profile with a right checksum stand at `at`? `check` knows only the place of profile 1, so a copy of it goes there. */
+const sealed = (card, at, check) => !!(check(Uint8Array.from(card).copyWithin(704, at, at + 64)) & 2);
+
 /** What the voltages on the card are, for the lines above the board: { lines, standard }.
 
     A file can hide a voltage: [[unknown]] can switch a profile off that is there, or write one that OFP doesn't
     know. So the numbers come from the bytes, and every place where a profile can stand is looked at, whatever
-    the letters, the clock and byte 643 say. A line is { side, words, volts: [[words, higher]] }, and the odd ones come first.
-    `standard` is what ordinary DDR5 uses, if a voltage is higher. `check` gives one bit for each right checksum. */
-export function onCard(now, check) {
+    the letters, the clock and byte 643 say. A line is { side, words, volts: [[words, higher]], lost }, and the odd ones come first.
+    `standard` is what ordinary DDR5 uses, if a voltage is higher. `check` gives one bit for each right checksum.
+    `own` is the reader's card before the change, if there is one. A line with `lost` says what the new card no longer has. */
+export function onCard(now, check, own) {
   const { card } = now, odd = [], lines = [];
   let high = false, pump = false;
   /** The voltages of the profile at `at`, as words. The order of the bytes is VPP, VDD, VDDQ, -, VMC in XMP, and VDD, VDDQ, VPP in EXPO. */
@@ -152,11 +156,17 @@ export function onCard(now, check) {
   }
   // XMP can keep a third profile where EXPO stands. Then byte 643 names it, and its first voltages may even spell EXPO.
   if (card[643] & 4) holds('XMP 3 is switched on in byte 643, and its bytes', 832, true);
-  else if (!expo && any(832, true)) holds('XMP 3 looks absent, but its bytes', 832, true);
+  else if (any(832, true) && (!expo || sealed(card, 832, check))) holds('XMP 3 looks absent, but its bytes', 832, true);
   // Behind it XMP has a place for a user's profile. The same bytes are ordinary timings if a key wrote a second EXPO
   // profile, which byte 882 proves, because [[unknown]] can't write there. But they can be both, and then a checksum fits.
-  const timings = card[882] && ![896, 897, 898, 900].some(b => direct(now, b)) && !(check(card.slice().copyWithin(704, 896, 960)) & 2);
+  const timings = card[882] && ![896, 897, 898, 900].some(b => direct(now, b)) && !sealed(card, 896, check);
   if (!timings && any(896, true)) holds('As an XMP user profile, bytes 896 to 959', 896, true);
+  // The second user profile stands behind our 320 bytes. No file can reach it, so only the reader's own card can bring one.
+  // Other things may stand there too, or 255 everywhere. A profile has a right checksum.
+  if (any(960, true) && sealed(card, 960, check)) holds('As an XMP user profile, bytes 960 to 1023', 960, true);
+  if (own && own.subarray(896, 960).some((b, i) => b !== card[896 + i]) && own.subarray(896, 960).some(b => b) && sealed(own, 896, check)) {
+    odd.unshift({ side: 'both', words: 'Your card has an XMP user profile in bytes 896 to 959. The new card loses it.', volts: [], lost: true });
+  }
   let n = 0;
   for (let b = AREA; b < AREA + 320; b++) n += direct(now, b);
   if (n) lines.push({ side: 'both', words: `[[unknown]] writes ${n} of the 320 bytes`, volts: [] });
@@ -337,8 +347,8 @@ export function whyNotCard({ kind }, card, check) {
   if (card[2] !== 0x12) return 'This isn\'t the card of a DDR5 module: its byte 2 isn\'t 12.';
   const healthy = check(card);
   const bad = ['XMP header', 'XMP profile 1', 'XMP profile 2', 'EXPO'].filter((_, i) => !(healthy >> i & 1));
-  // A third XMP profile stands where EXPO would be, and has the form of the first one. Moved there, its checksum can be tested.
-  if (bad.join() === 'EXPO' && card[643] & 4 && check(card.slice().copyWithin(704, 832, 896)) & 2) {
+  // A third XMP profile stands where EXPO would be.
+  if (bad.join() === 'EXPO' && card[643] & 4 && sealed(card, 832, check)) {
     return 'This card holds XMP profile 3. This version of OFP can\'t describe such a card yet: see section 8 of SPEC.md.';
   }
   return `This card is damaged: the checksum of ${bad.length ? and(bad) : 'its public part'} doesn't fit.`;
