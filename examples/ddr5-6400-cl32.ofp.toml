@@ -1,0 +1,22 @@
+# G.SKILL Ripjaws S5 F5-6400J3239G16GX2-RS5K: DDR5-6400 CL32-39-39-102, 1.40 V
+# https://www.gskill.com/specification/165/377/1668503353/F5-6400J3239G16GX2-RS5K-Specification
+# We opened this page on 27 December 2026. These are the maker's numbers, not a promise that they
+# run on your computer. We have no dump of this product, so its real card can hold other bytes.
+# The name of the profile is invented. What isn't here comes from the card that you write on.
+ofp = "0.1"
+formats = "xmp" # the page names only XMP for this kit, not EXPO
+
+[[profile]]
+name = "EXAMPLE-6400-32"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+
+[evidence]
+kind = "report"
+date = "2026-12-27"
+source = "https://www.gskill.com/specification/165/377/1668503353/F5-6400J3239G16GX2-RS5K-Specification"
+note = "The maker's product page. We have not seen the box."

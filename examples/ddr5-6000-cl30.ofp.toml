@@ -15,7 +15,7 @@ tras = 96
 vdd_mv = 1400
 
 [evidence]
-kind = "label"
+kind = "report"
 date = "2026-12-27"
 source = "https://www.gskill.com/product/165/390/1665020865/F5-6000J3040G32GX2-TZ5NR"
-note = "From the product page, not from the box itself"
+note = "The maker's product page. We have not seen the box."

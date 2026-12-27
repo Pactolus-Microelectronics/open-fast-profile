@@ -15,7 +15,7 @@ tras = 84
 vdd_mv = 1400
 
 [evidence]
-kind = "label"
+kind = "report"
 date = "2026-12-27"
 source = "https://www.klevv.com/ken/products_details/memory/Klevv_BoltV"
-note = "From the product page, not from the box itself"
+note = "The maker's product page. We have not seen the box."
