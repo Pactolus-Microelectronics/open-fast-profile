@@ -28,10 +28,7 @@ pub fn crc16(data: &[u8]) -> u16 {
 
 /// The 16-bit number at a position, low byte first. 0 if it isn't there.
 pub fn get16(b: &[u8], at: usize) -> u16 {
-    match b.get(at..at + 2) {
-        Some(&[lo, hi]) => u16::from_le_bytes([lo, hi]),
-        _ => 0,
-    }
+    b.get(at..).and_then(|b| b.first_chunk()).map_or(0, |two| u16::from_le_bytes(*two))
 }
 
 /// One byte for a voltage (section 4.1).

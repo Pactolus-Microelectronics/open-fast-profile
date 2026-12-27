@@ -4,6 +4,8 @@ use crate::blocks::{AREA, on_checksum, on_voltage};
 use crate::error::{Error, ErrorKind as K, no};
 use crate::keys::{AMD, BOTH, FINE, File, INTEL, KEYS, NAME, SKIP, allowed, latency, xmp_only};
 
+// There is no heap to put the list in, and only one value exists at a time.
+#[allow(clippy::large_enum_variant)]
 enum Value<'a> {
     Number(u32),
     Text(&'a str),
