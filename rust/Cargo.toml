@@ -19,3 +19,7 @@ name = "ofp"
 path = "src/bin/ofp.rs"
 
 [dependencies]
+
+# The tests write and read more than 100,000 cards. Overflow checks stay on.
+[profile.test]
+opt-level = 2
