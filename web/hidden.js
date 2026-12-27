@@ -6,8 +6,9 @@
    where no letters are. A stand-in has a width, so the page can draw a box around it.
    Whatever leaves the field, to the tool, to the disk or into a link, is the real text again. */
 
-/** Everything without a picture of its own, except the space, the tab and the line feed. */
-const HIDDEN = /[^\P{C}\n\t]|(?! )\p{Z}|\p{Default_Ignorable_Code_Point}/gu;
+/** Everything without a picture of its own, except the space, the tab and the line feed. The last
+    part names signs that Unicode counts as letters or symbols, but that are empty by design. */
+const HIDDEN = /[^\P{C}\n\t]|(?! )\p{Z}|\p{Default_Ignorable_Code_Point}|[\u2800\u303F\uFFFC\u{1D159}\u{16FE4}\u{13441}\u{13442}]/gu;
 /** One or more stand-ins, for painting. */
 export const RUNS = /([\u{F0000}-\u{10FFFF}]+)/u;
 
