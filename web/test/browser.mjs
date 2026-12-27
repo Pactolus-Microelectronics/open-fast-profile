@@ -89,6 +89,8 @@ const cases = {
     assert.match(await text(page), /^# TEAMGROUP T-Create Expert DDR5-6000 kit\n/);
     assert.equal(await page.textContent('#state'), 'Written on the example card');
     assert.match(await page.textContent('#safe'), /never touches the memory in your computer, and it sends nothing/);
+    // The page draws the copper in its first frame. On a busy computer this line can come before that frame.
+    await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
     assert.ok(await page.locator('#net .copper').count() >= 3, 'copper leads from cl to its bytes');
   },
 
