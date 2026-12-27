@@ -55,11 +55,12 @@ button { cursor: pointer; }
 #silk { z-index: 2; } #net { z-index: 3; }
 
 /* ---- the paper ---- */
-#paper { display: grid; grid-template-rows: auto minmax(12rem, 1fr) auto auto; min-width: 0; padding: 1.3rem 0 1rem; }
+#paper { display: flex; flex-direction: column; min-width: 0; padding: 1.3rem 0 1rem; }
 header, #tools, #safe { padding-inline: 1.5rem; }
 h1 { font: 700 2.25rem/1 var(--type); letter-spacing: -.015em; word-spacing: -.24em; }
 header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p + p { margin-top: .3rem; color: var(--ink); }
-#sheet { margin-top: 1rem; overflow: auto; min-height: 0; contain: size; border-block: 1px solid var(--rule); }
+#foreign { margin: .8rem 1.5rem 0; padding: .3rem .7rem .35rem; background: var(--strip); font-weight: 600; }
+#sheet { flex: 1 1 12rem; margin-top: 1rem; overflow: auto; min-height: 12rem; contain: size; border-block: 1px solid var(--rule); }
 #page { position: relative; padding-block: .5rem; min-height: 100%; }
 #mirror, #file { font: 400 1.06rem/1.62 var(--type); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font-variant-ligatures: none; }
 /* Clipped, because accents can be stacked until they draw over the next line. */
@@ -92,6 +93,8 @@ header p { margin-top: .7rem; color: var(--soft); text-wrap: pretty; } header p 
 /* ---- the board ---- */
 #board { background: var(--mask); color: var(--silk); min-width: 0; display: grid; grid-template-rows: auto auto auto 1fr; padding-top: .7rem; }
 #top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-inline: 2.6rem 1.5rem; min-height: 2.6rem; }
+#why { margin-left: auto; font-size: .9rem; line-height: 1.3; text-align: right; color: var(--silk2); text-wrap: balance; }
+#savecard { flex: none; }
 #state b { background: var(--silk); color: var(--dark); padding: .1rem .5rem; }
 #savecard { background: var(--silk); border-color: var(--silk); color: var(--dark); }
 #savecard:disabled { background: none; color: var(--silk2); border-color: var(--silk2); cursor: default; }
@@ -174,7 +177,7 @@ a { color: inherit; text-underline-offset: .18em; }
   #top, #grids, #legend { background-color: var(--mask); }
   #top { padding-top: .7rem; }
   #paper { display: block; }
-  header, #tools, #safe { padding-inline: 1rem; }
+  header, #tools, #safe { padding-inline: 1rem; } #foreign { margin-inline: 1rem; }
   h1 { font-size: 2.1rem; }
   #sheet { contain: none; overflow: visible; margin-top: .8rem; }
   .ln, #file { padding-left: 2.3rem; padding-right: 5.6rem; } .ln::before { width: 1.8rem; }
@@ -183,7 +186,7 @@ a { color: inherit; text-underline-offset: .18em; }
   #tools { gap: .4rem; padding-top: .8rem; } #said:not(:has(#status:empty)) { padding-top: .2rem; }
   /* The two that spread a file stand first, side by side. */
   #tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  #tools button { min-height: 2.75rem; padding: 0 .4rem; grid-column: span 2; } #tools #link, #tools #savecard { grid-column: span 3; } #said { grid-column: 1 / -1; }
+  #tools button { min-height: 2.75rem; padding: 0 .4rem; grid-column: span 2; } #tools #link, #tools #savecard { grid-column: span 3; } #said, #tools #why { grid-column: 1 / -1; } #tools #why { margin: 0; max-width: none; text-align: left; color: var(--soft); }
   #tools #savecard:enabled { background: var(--trace); border-color: var(--trace); color: var(--paper); } #tools #savecard:disabled { color: var(--soft); border-color: var(--soft); }
   #note { left: 2.4rem; max-width: calc(100% - 3.4rem); }
   #top, #legend { padding-inline: .9rem 1.5rem; } #grids { padding: 1rem 1.7rem 0 .95rem; }

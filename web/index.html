@@ -22,10 +22,11 @@
       <p>The fast settings of a DDR5 memory stick: one small text file for both Intel XMP and AMD EXPO.</p>
       <p><b>Start:</b> open a dump of your own stick, or change a number.</p>
     </header>
+    <p id="foreign" hidden>Somebody else wrote this file. Look at it before you use it.</p>
     <div id="sheet">
       <div id="page">
         <div id="mirror" aria-hidden="true"></div>
-        <textarea id="file" aria-label="OFP file" aria-describedby="hint" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" translate="no"></textarea>
+        <textarea id="file" aria-label="OFP file" aria-describedby="foreign hint" spellcheck="false" autocomplete="off" autocapitalize="off" autocorrect="off" translate="no"></textarea>
         <p id="hint" hidden>The bytes of the line with the cursor are marked on the board. The two buttons after this field change its number.</p>
         <div id="nudge" hidden><button type="button" id="less">−</button><button type="button" id="more">+</button></div>
         <p id="note" hidden></p>
@@ -37,7 +38,7 @@
       <button type="button" id="savefile">Save file</button>
       <button type="button" id="example">Example</button>
       <input type="file" id="pick" hidden aria-label="A card of 1,024 bytes, or an OFP file">
-      <div id="said"><p id="status" role="status"></p><button type="button" id="undo" hidden>Undo</button><input id="address" readonly hidden aria-label="Link to this file"></div>
+      <div id="said"><p id="status" role="status"></p><button type="button" id="undo" hidden>Back to my file</button><input id="address" readonly hidden aria-label="Link to this file"></div>
     </div>
     <p id="safe">This page never touches the memory in your computer, and it sends nothing anywhere.</p>
   </section>
@@ -45,7 +46,8 @@
   <section id="board" aria-label="The card">
     <div id="top">
       <p id="state"></p>
-      <button type="button" id="savecard">Save card</button>
+      <p id="why" hidden>Not for the example card: open your own first.</p>
+      <button type="button" id="savecard" aria-describedby="why" disabled>Save card</button>
     </div>
     <div id="grids">
       <div id="xmp"><h2>Intel XMP 3.0</h2></div>

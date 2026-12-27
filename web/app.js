@@ -26,6 +26,12 @@ const encode = text => new TextEncoder().encode(text);
 const signs = new StandIns(), fileText = () => signs.read(area.value);
 
 let ofp, start, base, good = null, wrong = null, now = new Index(''), sel = { line: 1 };
+/* What the page knows about the file in the field. A stranger's file with one change is both `mine` and `foreign`.
+   `link` is the part of the address that holds this very file, or nothing. */
+const FRESH = { mine: false, foreign: false, unsaved: false, link: '' };
+let about = FRESH;
+/** The reader's own files that aren't in the field now, the last one first. Only the reader takes one back. */
+const shelf = [];
 
 /* ---- the board: 320 cells that stay, only their content changes ---- */
 
@@ -48,7 +54,7 @@ function layRows() {
   const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('tools').nextElementSibling === $('sheet');
   if (phone !== above) {
     $('sheet')[phone ? 'before' : 'after']($('tools'));
-    if (phone) $('link').after($('savecard')); else $('top').append($('savecard'));
+    if (phone) $('link').after($('savecard'), $('why')); else $('top').append($('why'), $('savecard'));
   }
   if (rows.wide === wide) return;
   const focused = document.activeElement;
@@ -172,7 +178,12 @@ function paintState() {
   $('state').replaceChildren(...!wrong ? [`Written on ${base.name}`]
     : good ? [make('b', '', 'Old bytes'), ` They belong to the last file that was right.${at && at + ' to renew them.'}`]
       : [make('b', '', 'No bytes yet'), at ? `${at}, and both formats appear.` : '']);
-  $('savecard').disabled = !!wrong;
+  // The example card isn't a card of any module, so nobody gets it as a file.
+  $('why').hidden = base !== start.base;
+  $('savecard').disabled = !!wrong || base === start.base;
+  $('foreign').hidden = !about.foreign;
+  $('undo').hidden = !shelf.length;
+  $('undo').textContent = about.mine ? 'My other file' : 'Back to my file';
   for (const b of keys) {
     const n = good ? good.origins.reduce((sum, o) => sum + (o == b.dataset.o), 0) : 0;
     b.lastElementChild.textContent = n;
@@ -381,14 +392,14 @@ area.addEventListener('focus', () => { if (!sel.line) select({ line: caretLine()
 
 /** The reader changed the text. The address then no longer holds this file, so it goes. */
 function edited() {
-  if (location.hash.startsWith('#ofp')) history.replaceState(null, '', location.pathname + location.search);
-  $('undo').hidden = true;
+  about = { ...about, mine: true, unsaved: true, link: '' };
+  setAddress();
   $('address').hidden = true;
   const top = $('sheet').getBoundingClientRect().top;
   say('');
-  // On a phone the message stands above the file. Its end must not move the line under the finger.
-  scrollBy(0, $('sheet').getBoundingClientRect().top - top);
   update(true);
+  // On a phone the message and the decoded lines stand above the file. They must not move the line under the finger.
+  scrollBy(0, $('sheet').getBoundingClientRect().top - top);
   if (!still.matches) for (const b of $('words').querySelectorAll('.go')) b.animate([{ background: '#ffd673', color: '#0b201b' }, {}], { duration: 500, easing: 'ease-out' });
 }
 function typed() {
@@ -421,15 +432,25 @@ for (const kind of ['copy', 'cut', 'dragstart']) area.addEventListener(kind, e =
 function say(words, more = {}) {
   $('status').textContent = words;
   $('status').classList.toggle('bad', !!more.bad);
-  $('undo').hidden = !more.undo;
-  if (more.undo) $('undo').onclick = () => { show(more.undo); say('Your file is back.'); $('address').hidden = true; };
+  $('status').classList.toggle('unseen', !!more.quiet); // for a screen reader, when the eye already has it
   if (!more.link) $('address').hidden = true;
 }
-const snapshot = () => ({ text: fileText(), base, good });
+/** The address holds the file on the page, or none. A reload then never brings back another one. */
+function setAddress() {
+  if (location.hash !== about.link) history.replaceState(null, '', location.pathname + location.search + about.link);
+}
+const snapshot = () => ({ text: fileText(), base, good, about: { ...about, link: '' } });
+/** Before another file comes: the reader's own one goes on the shelf, if it isn't there yet. */
+function putAway(where = 'unshift') {
+  const mine = snapshot();
+  if (about.mine && !shelf.some(f => f.text === mine.text && f.base === mine.base)) shelf[where](mine);
+}
 /** Puts another file, and maybe another card, on the page. Without `good` nothing of the old file stays. */
-function show({ text, base: other = base, good: last = null }) {
+function show({ text, base: other = base, good: last = null, about: what = FRESH }) {
   base = other;
   good = last;
+  about = { ...FRESH, ...what };
+  setAddress();
   area.value = signs.open(text);
   $('sheet').scrollTop = 0;
   sel = { line: 1 };
@@ -440,6 +461,15 @@ function show({ text, base: other = base, good: last = null }) {
   putCursor(line, false);
   select({ line });
 }
+/** The last own file comes back. If the one on the page is an own file too, it goes to the end of the shelf. */
+$('undo').onclick = () => {
+  const file = shelf.shift();
+  putAway('push');
+  show(file);
+  say('Your file is back.');
+  if ($('undo').hidden) $('example').focus(); // a hidden button would lose the reader's place
+};
+addEventListener('beforeunload', e => { if ([{ about }, ...shelf].some(f => f.about.unsaved)) e.preventDefault(); });
 function save(name, content, type) {
   const url = URL.createObjectURL(new Blob([content], { type })), a = make('a');
   a.href = url;
@@ -448,9 +478,9 @@ function save(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-$('savefile').onclick = () => { save('profile.ofp.toml', fileText(), 'application/toml'); say('Saved profile.ofp.toml.'); };
+$('savefile').onclick = () => { save('profile.ofp.toml', fileText(), 'application/toml'); about.unsaved = false; say('Saved profile.ofp.toml.'); };
 $('savecard').onclick = () => {
-  const name = base === start.base ? 'new-card.bin' : base.name.replace(/\.[^.]*$/, '') + '-new.bin';
+  const name = base.name.replace(/\.[^.]*$/, '') + '-new.bin';
   save(name, good.card, 'application/octet-stream');
   say(`Saved ${name}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.`);
 };
@@ -471,7 +501,7 @@ $('link').onclick = async () => {
   }
 };
 $('address').onfocus = () => $('address').select();
-$('example').onclick = () => { const undo = snapshot(); show({ text: start.text, base: start.base }); say('This is the example again.', { undo }); };
+$('example').onclick = () => { putAway(); show(start); say('This is the example again.'); };
 $('open').onclick = () => $('pick').click();
 $('pick').onchange = async () => { const [file] = $('pick').files; if (file) await open(file); $('pick').value = ''; };
 addEventListener('dragover', e => e.preventDefault());
@@ -479,7 +509,7 @@ addEventListener('drop', async e => { e.preventDefault(); const file = e.dataTra
 
 /** A card or an OFP file from the reader's computer. A refusal leaves everything as it was. */
 async function open(file) {
-  const full = spelled(file.name), name = full.length > 40 ? full.slice(0, 39) + '…' : full, undo = snapshot();
+  const full = spelled(file.name), name = full.length > 40 ? full.slice(0, 39) + '…' : full;
   if (file.size > TEXT_BYTES) return say(`${name} is too large. A card has exactly 1,024 bytes, and a file has up to 64 KB.`, { bad: true });
   let bytes, text = null;
   try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return say(`The browser couldn't read ${name}.`, { bad: true }); }
@@ -489,33 +519,41 @@ async function open(file) {
   if (text !== null && !text.includes('\0')) {
     if (lineCount(text) > TEXT_LINES) return say(`${name} has more than 2,000 lines, so it is no OFP file.`, { bad: true });
     if (text.startsWith('\uFEFF')) return say(`${name} starts with a byte order mark. Save it as plain UTF-8, then open it again.`, { bad: true });
-    show({ text });
-    return say(`Opened ${name}.`, { undo });
+    putAway();
+    show({ text, about: { mine: true } });
+    return say(`Opened ${name}.`);
   }
   const answer = ofp.read(bytes), own = { card: bytes, name };
   if (answer.ok) {
-    show({ text: new TextDecoder().decode(answer.text), base: own });
+    putAway();
+    show({ text: new TextDecoder().decode(answer.text), base: own, about: { mine: true } });
     const open = good ? good.origins.reduce((n, o) => n + (o === 5), 0) : 0; // those that every card has, and those in [[unknown]]
     const same = good && !wrong && good.card.every((b, i) => b === bytes[i]);
-    return say(same ? `Read ${name}. This file gives the same 320 bytes${open ? `, and ${open} of them ${open === 1 ? "is" : "are"} unexplained` : ""}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { undo, bad: !same });
+    return say(same ? `Read ${name}. This file gives the same 320 bytes${open ? `, and ${open} of them ${open === 1 ? "is" : "are"} unexplained` : ""}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { bad: !same });
   }
   if (answer.kind === 'noprofile' && ofp.write(encode(start.text), bytes).ok) {
-    show({ text: undo.text, base: own });
-    return say(`${name} has no fast profile yet. Your file stays, and is written on this card now.`, { undo });
+    putAway();
+    show({ text: fileText(), base: own, about: { ...about, mine: true, link: '' } });
+    return say(`${name} has no fast profile yet. Your file stays, and is written on this card now.`);
   }
   say(`${name}: ${whyNotCard(answer, bytes, ofp.check)} Nothing has changed.`, { bad: true });
 }
 
-/** The file in the address, if there is one. */
+/** The address has changed, or the page is new. */
 function openLink(first) {
-  const found = fromHash(location.hash);
-  if (first && !found?.text) show({ text: start.text });
-  if (!found) return;
-  if (found.problem) return say(found.problem + (first ? ' You see the example instead.' : ' Your file is still here.'), { bad: true });
-  const undo = first ? undefined : snapshot();
-  if (found.text === '') return say('This link holds an empty file.', { bad: true });
-  show({ text: found.text, base: start.base });
-  say('This file came with the link, so somebody else wrote it. Look at it before you use it.', { undo });
+  const link = location.hash, found = fromHash(link);
+  if (first) show(start);
+  if (!found) {
+    // Back, out of a link. The reader's own file returns if there is one.
+    if (!first && about.link) { const mine = shelf.shift(); show(mine ?? start); say(mine ? 'Your file is back.' : 'This is the example again.'); }
+    return;
+  }
+  const problem = found.problem ?? (found.text ? '' : 'This link holds an empty file.');
+  if (problem) { setAddress(); return say(problem + (first ? ' You see the example instead.' : ' Your file is still here.'), { bad: true }); }
+  putAway();
+  // It lands on the reader's own card if there is one. Only then can Save card make use of it.
+  show({ text: found.text, about: { foreign: true, link } });
+  say('This file came with the link.', { quiet: true });
 }
 addEventListener('hashchange', () => openLink(false));
 
