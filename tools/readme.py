@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Runs every shell command of the README exactly as it stands there, so that the README stays true.
+
+  python tools/readme.py rust/target/release/ofp
+
+The README speaks of the reader's own card and tool. Here my-card.bin is a card of the suite, and
+your-tool is the program given above. A new ```sh block in the README needs no change here.
+"""
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "suite"))
+from run import load  # noqa: E402
+
+
+def main():
+    tool = shutil.which(os.path.abspath(sys.argv[1])) if len(sys.argv) == 2 else None  # finds ofp.exe on Windows
+    if not tool:
+        sys.exit(__doc__)
+    readme = (ROOT / "README.md").read_text("utf-8")
+    blocks = re.findall(r"^```(?:sh|bash|shell|console)\n(.*?)^```", readme, re.M | re.S)
+    if not blocks:
+        sys.exit("the README has no shell commands, so this check would check nothing")
+    printed = ""
+    with tempfile.TemporaryDirectory() as folder:
+        # A copy, because the commands write files.
+        repo, programs = pathlib.Path(folder) / "repo", pathlib.Path(folder) / "bin"
+        shutil.copytree(ROOT, repo, ignore=shutil.ignore_patterns(".git", "target", "node_modules"))
+        programs.mkdir()
+        shutil.copy(tool, programs / ("your-tool" + pathlib.Path(tool).suffix))
+        card = load(ROOT / "suite" / "read" / "02-two-profiles-from-a-retail-box.hex")[0]
+        (repo / "my-card.bin").write_bytes(card)
+        # Windows has a second bash in System32, which is WSL. which() finds the one on the path.
+        bash = shutil.which("bash")
+        env = {**os.environ, "PATH": str(programs) + os.pathsep + os.environ["PATH"]}
+        for block in blocks:
+            print(block, end="", flush=True)
+            done = subprocess.run([bash, "-e", "-o", "pipefail", "-c", block], cwd=repo, env=env, stdout=subprocess.PIPE)
+            printed += done.stdout.decode("utf-8", "replace")
+            print(done.stdout.decode("utf-8", "replace"), flush=True)
+            if done.returncode:
+                sys.exit(f"a command of the README failed with code {done.returncode}")
+        if "new-card.bin" in readme and (repo / "new-card.bin").read_bytes() != card:
+            sys.exit("the card that went into a file and back isn't the same")
+    # The README says how many cases the suite has. A lost case or an old number shows up here.
+    real, said = set(re.findall(r"of (\d+) cases passed", printed)), set(re.findall(r"(\d+) test cases", readme))
+    if said != real:
+        sys.exit(f"the README says {sorted(said)} test cases, the suite has {sorted(real)}")
+    print(f"{len(blocks)} blocks of commands ran, and the README has the right number of cases")
+
+
+if __name__ == "__main__":
+    main()

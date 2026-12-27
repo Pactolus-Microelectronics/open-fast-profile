@@ -1,0 +1,156 @@
+# What must be true for every change. Each command also runs on your own computer, from the top folder.
+name: CI
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+concurrency: # a new push stops the older run
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash # on Windows too, so that the same commands run everywhere
+
+env:
+  # Fixed, so that a new compiler with new warnings can't make an unchanged main red.
+  # The macOS job uses the newest Rust instead.
+  RUST: "1.95.0"
+  # A new number for every run. Run the job again and it stays the same.
+  SEED: ${{ github.run_id }}
+
+jobs:
+  python:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025] # Ubuntu 26.04 has no Python 3.9
+        python: ["3.9", "3.x"] # the oldest that we promise, and the newest
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+          check-latest: true
+      - run: python --version
+      - run: python suite/run.py -- python ofp.py
+
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      RUSTFLAGS: -D warnings
+      RUSTDOCFLAGS: -D warnings
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - run: |
+          rustup toolchain install "$RUST" --no-self-update --profile minimal --component clippy --target thumbv7em-none-eabihf,wasm32-unknown-unknown
+          echo "RUSTUP_TOOLCHAIN=$RUST" >> "$GITHUB_ENV"
+      - run: cargo test --locked
+        working-directory: rust
+      - run: cargo clippy --locked --all-targets -- -D warnings
+        working-directory: rust
+      - run: cargo doc --locked --no-deps
+        working-directory: rust
+      - name: A microcontroller and a browser, both without the standard library
+        run: |
+          cargo build --locked --lib --target thumbv7em-none-eabihf
+          cargo build --locked --lib --target wasm32-unknown-unknown
+        working-directory: rust
+      - name: The oldest Rust that Cargo.toml promises
+        run: |
+          oldest=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml)
+          rustup toolchain install "$oldest" --no-self-update --profile minimal
+          cargo "+$oldest" test --locked --target-dir target/oldest
+        working-directory: rust
+      - run: cargo publish --locked --dry-run
+        working-directory: rust
+      - run: cargo build --locked --release
+        working-directory: rust
+      - run: python suite/run.py -- rust/target/release/ofp
+      - name: Python against Rust, on files and cards that nobody planned
+        run: python tools/difftest.py --seed "$SEED" --files 2000 --cards 500 -- python ofp.py -- rust/target/release/ofp
+
+  readme:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - run: cargo build --locked --release
+        working-directory: rust
+      - run: python tools/readme.py rust/target/release/ofp
+
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.x"
+      - run: |
+          rustc --version
+          cargo test --locked
+          cargo build --locked --release
+        working-directory: rust
+      - run: python suite/run.py -- python ofp.py
+      - run: python suite/run.py -- rust/target/release/ofp
+
+  c: # does nothing until c/ is there
+    strategy:
+      fail-fast: false
+      matrix:
+        cc: [gcc, clang]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: hashFiles('c/Makefile') != ''
+        run: make -C c check CC=${{ matrix.cc }} PYTHON=python3
+      - name: The same with sanitizers, which end the program at the first mistake
+        if: hashFiles('c/Makefile') != ''
+        run: |
+          make -C c clean check fuzz CC=${{ matrix.cc }} PYTHON=python3 SEED="$SEED" SAN="-fsanitize=address,undefined -fno-sanitize-recover=all"
+      - name: All three tools against each other. C still has its sanitizers
+        if: hashFiles('c/Makefile') != ''
+        run: |
+          (cd rust && cargo build --locked --release)
+          python3 tools/difftest.py --seed "$SEED" --files 2000 --cards 500 -- python3 ofp.py -- rust/target/release/ofp -- c/ofp
+
+  green: # one name for the branch rules: main accepts a change only if this job passed
+    if: always()
+    needs: [python, rust, readme, macos, c]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - run: test "$RESULTS" = "success success success success success"
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}

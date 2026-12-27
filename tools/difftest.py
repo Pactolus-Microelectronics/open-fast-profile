@@ -118,8 +118,8 @@ def main():
     split = [i for i, a in enumerate(sys.argv) if a == "--"] + [len(sys.argv)]
     tools = [sys.argv[a + 1:b] for a, b in zip(split, split[1:])]
     options = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    options.add_argument("--files", type=int, default=2000)
-    options.add_argument("--cards", type=int, default=500)
+    options.add_argument("--files", type=int, default=500)
+    options.add_argument("--cards", type=int, default=100)
     options.add_argument("--seed", type=int, default=1)
     options.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="how many comparisons run side by side")
     o = options.parse_args(sys.argv[1:split[0]])
