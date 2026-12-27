@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * Open Fast Profile (OFP) 0.1 in C99. "Section" always means a section of SPEC.md.
  *

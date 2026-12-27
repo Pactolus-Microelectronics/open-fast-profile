@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: Apache-2.0 */
 /*
  * A small fuzz test: random edits of the suite's files and cards.
  *

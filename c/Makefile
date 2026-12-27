@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: Apache-2.0
 # make            the program ofp
 # make check      all cases of the suite
 # make fuzz       200,000 random inputs; other numbers with COUNT=... SEED=...
