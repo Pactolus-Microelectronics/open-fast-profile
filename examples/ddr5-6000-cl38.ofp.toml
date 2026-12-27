@@ -1,4 +1,7 @@
-# From the box of a TEAMGROUP T-Force DDR5-6000 kit.
+# TEAMGROUP T-Create Expert DDR5-6000 CL38-38-38-78, 1.25 V (CTCED532G6000HC38ADC01).
+# The maker prints the numbers of the first profile. Those of the second one come from a public dump:
+# https://github.com/ubihazard/ddr5-spd-recovery
+# Written on that dump, this file gives every byte that the factory wrote.
 ofp = "0.1"
 
 [[profile]]
@@ -21,4 +24,5 @@ vdd_mv = 1200
 
 [evidence]
 kind = "label"
-source = "TEAMGROUP T-Force UD5-6000"
+source = "https://github.com/ubihazard/ddr5-spd-recovery"
+note = "The second profile was read from the card"
