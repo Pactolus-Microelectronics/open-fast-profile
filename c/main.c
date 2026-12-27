@@ -243,12 +243,14 @@ static int save(const letter *path, const uint8_t *bytes, size_t size)
 
 /* ---- 3. The commands --------------------------------------------------------------------------- */
 
-static int refused(const letter *path, size_t line, enum ofp_result result)
+static int refused(const letter *path, const struct ofp_place *place, enum ofp_result result)
 {
     fputs("ofp: refused: ", stderr);
     print_path(path);
-    if (line != 0)
-        fprintf(stderr, ", line %lu", (unsigned long)line);
+    if (place->line != 0)
+        fprintf(stderr, ", line %lu", (unsigned long)place->line);
+    if (place->key != NULL)
+        fprintf(stderr, ", key %s", place->key);
     fprintf(stderr, ": %s\n", ofp_explain(result));
     return EXIT_REFUSED;
 }
@@ -265,10 +267,10 @@ static int do_write(const letter *file_path, const letter *card_path, const lett
     if (!load(file_path, &file))
         return code;
     if (load(card_path, &card)) {
-        size_t line = 0;
-        enum ofp_result result = ofp_write(file.bytes, file.size, card.bytes, card.size, &line);
+        struct ofp_place place;
+        enum ofp_result result = ofp_write(file.bytes, file.size, card.bytes, card.size, &place);
         if (result != OFP_DONE)
-            code = refused(result < OFP_FILE_VERSION ? card_path : file_path, line, result);
+            code = refused(result < OFP_FILE_VERSION ? card_path : file_path, &place, result);
         else if (save(out_path, card.bytes, card.size))
             code = EXIT_DONE;
         free(card.bytes);
@@ -280,6 +282,7 @@ static int do_write(const letter *file_path, const letter *card_path, const lett
 static int do_read(const letter *card_path, const letter *out_path)
 {
     static uint8_t text[OFP_FILE_MAX];
+    static const struct ofp_place nowhere = { 0, NULL };
     struct data card;
     size_t size = 0;
     int code = EXIT_TROUBLE;
@@ -291,7 +294,7 @@ static int do_read(const letter *card_path, const letter *out_path)
     if (load(card_path, &card)) {
         enum ofp_result result = ofp_read(card.bytes, card.size, text, sizeof text, &size);
         if (result != OFP_DONE)
-            code = refused(card_path, 0, result);
+            code = refused(card_path, &nowhere, result);
         else if (save(out_path, text, size))
             code = EXIT_DONE;
         free(card.bytes);

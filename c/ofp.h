@@ -46,14 +46,19 @@ enum ofp_result {
     OFP_NOT_CONFIRMED
 };
 
+/* Where a file is wrong. If something is missing in a table, `line` is the line of its header. */
+struct ofp_place {
+    size_t line;     /* 0 if the problem belongs to no line */
+    const char *key; /* for example "vdd_mv", or NULL. The text is a constant of the library. */
+};
+
 /*
  * Section 4. Reads the file and changes bytes 640-959 of the card, nothing else.
- * If the result isn't OFP_DONE, the card is unchanged.
- * `line` may be NULL. It gets the line where reading the file stopped, or 0 for a problem that
- * belongs to no line.
+ * If the result isn't OFP_DONE, the card is unchanged, and `place` says where the file is wrong.
+ * `place` may be NULL.
  */
 enum ofp_result ofp_write(const uint8_t *file, size_t file_size, uint8_t *card, size_t card_size,
-                          size_t *line);
+                          struct ofp_place *place);
 
 /*
  * Section 5. Turns the card into a file. The card isn't changed.

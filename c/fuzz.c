@@ -132,7 +132,7 @@ static int must_be_readable(const uint8_t *card)
 static int check_read(const uint8_t *card, size_t size, unsigned long round, size_t *longest)
 {
     uint8_t *text = room(OFP_FILE_MAX), *exact, *copy;
-    size_t text_size = 1, line;
+    size_t text_size = 1;
     enum ofp_result result = ofp_read(card, size, text, OFP_FILE_MAX, &text_size);
 
     if (result != OFP_DONE) {
@@ -156,7 +156,7 @@ static int check_read(const uint8_t *card, size_t size, unsigned long round, siz
     copy = room(size);
     memcpy(copy, card, size);
     memset(copy + 640, 0xA5, 320); /* old rubbish must not matter */
-    if (ofp_write(exact, text_size, copy, size, &line) != OFP_DONE || memcmp(copy, card, size) != 0)
+    if (ofp_write(exact, text_size, copy, size, NULL) != OFP_DONE || memcmp(copy, card, size) != 0)
         fail("the text doesn't give the same card", round);
 
     /* With exactly enough room it works, with one byte less it doesn't. */
@@ -319,19 +319,29 @@ static int contains(const struct input *text, const char *word)
     return 0;
 }
 
+static size_t lines_of(const struct input *text)
+{
+    size_t lines = 1;
+    for (size_t i = 0; i < text->size; i++)
+        lines += text->bytes[i] == '\n';
+    return lines;
+}
+
 /* Writes the text on the card. Returns 1 if it was accepted. */
 static int check_write(const struct input *text, const uint8_t *before, size_t size,
                        unsigned long round, size_t *longest)
 {
     uint8_t *card = room(size);
-    size_t line;
+    struct ofp_place place;
     enum ofp_result result;
 
     memcpy(card, before, size);
-    result = ofp_write(text->bytes, text->size, card, size, &line);
+    result = ofp_write(text->bytes, text->size, card, size, &place);
     if (result != OFP_DONE) {
         if (memcmp(card, before, size) != 0)
             fail("a refusal changed the card", round);
+        if (place.line > lines_of(text) || (place.key != NULL && place.line == 0))
+            fail("a refusal names a line that isn't there", round);
     } else {
         if (size != OFP_CARD_SIZE || memcmp(card, before, 640) != 0
             || memcmp(card + 960, before + 960, 64) != 0)

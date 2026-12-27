@@ -192,6 +192,7 @@ struct settings {
 };
 
 struct profile {
+    size_t line; /* of its header, for the messages */
     uint8_t name[NAME_SIZE];
     uint8_t name_size;
     struct settings shared;               /* [[profile]] */
@@ -348,14 +349,16 @@ static uint32_t by_rule(enum key key, const uint32_t *v, enum format format, con
  * Call it only for a profile that is written: only there a missing key or a large timing matters.
  */
 static enum ofp_result resolve(const struct profile *profile, enum format format,
-                               const uint8_t *card, struct settings *out)
+                               const uint8_t *card, struct settings *out, struct ofp_place *place)
 {
     uint32_t *v = out->value;
     clear(out, sizeof *out);
+    place->line = profile->line;
     for (enum key key = 0; key < SETTING_COUNT; key++) {
         const struct settings *from = &profile->only[format];
         if (!from->has[key])
             from = &profile->shared;
+        place->key = key_rules[key].name;
 
         if (from->has[key]) {
             v[key] = from->value[key];
@@ -373,6 +376,7 @@ static enum ofp_result resolve(const struct profile *profile, enum format format
         if (v[key] > TIMING_MAX && (!is_finer(key) || v[FINE] != 0))
             return OFP_FILE_TIMING;
     }
+    *place = (struct ofp_place){ 0, NULL };
     return OFP_DONE;
 }
 
@@ -426,7 +430,7 @@ static void put_xmp_header(uint8_t *to, const struct settings_file *file, const 
 
 /* Builds the whole profile area. `card` is only read: some values come from its public half. */
 static enum ofp_result build(const struct settings_file *file, const uint8_t *card,
-                             uint8_t area[AREA_SIZE])
+                             uint8_t area[AREA_SIZE], struct ofp_place *place)
 {
     clear(area, AREA_SIZE);
     for (enum format format = 0; format < FORMAT_COUNT; format++) {
@@ -449,7 +453,7 @@ static enum ofp_result build(const struct settings_file *file, const uint8_t *ca
             if (!is_written(file, n, format))
                 continue;
             any = true;
-            result = resolve(&file->profile[n], format, card, &settings);
+            result = resolve(&file->profile[n], format, card, &settings, place);
             if (result != OFP_DONE)
                 return result;
             put_profile(area + IN_AREA(layout->profile[n]), format, &settings, card);
@@ -482,7 +486,9 @@ struct parser {
     const uint8_t *at, *end; /* the rest of the current line, without its line break */
     struct settings_file *file;
     enum ofp_result why;      /* the reason of a refusal, set by fail() */
+    struct ofp_place place;   /* the current line, and its key as soon as it is known */
     enum table table;         /* where the current line stands */
+    size_t table_line;        /* the line of its header */
     bool seen_version;
     bool seen_table[TABLE_COUNT];
     bool seen_key[KEY_COUNT]; /* in this table */
@@ -499,6 +505,13 @@ static bool fail(struct parser *p, enum ofp_result why)
 {
     p->why = why;
     return false;
+}
+
+/* For a problem that shows only at the end of a table: it belongs to the header. */
+static bool fail_table(struct parser *p, enum key key, enum ofp_result why)
+{
+    p->place = (struct ofp_place){ p->table_line, key_rules[key].name };
+    return fail(p, why);
 }
 
 static void skip_blanks(struct parser *p)
@@ -728,6 +741,7 @@ static bool read_key(struct parser *p)
         return fail(p, OFP_FILE_VERSION);
     if (key == KEY_COUNT)
         return fail(p, OFP_FILE_KEY);
+    p->place.key = key_rules[key].name;
     if (p->seen_key[key])
         return fail(p, OFP_FILE_KEY_TWICE);
     p->seen_key[key] = p->seen_version = true;
@@ -743,15 +757,15 @@ static bool read_key(struct parser *p)
 static bool close_table(struct parser *p)
 {
     if (p->table == EVIDENCE && !p->seen_key[KIND])
-        return fail(p, OFP_FILE_KEY_MISSING);
+        return fail_table(p, KIND, OFP_FILE_KEY_MISSING);
     if (p->table != UNKNOWN)
         return true;
     if (!p->seen_key[AT] || !p->seen_key[BYTES])
-        return fail(p, OFP_FILE_KEY_MISSING);
+        return fail_table(p, p->seen_key[AT] ? BYTES : AT, OFP_FILE_KEY_MISSING);
     for (size_t i = 0; i < p->list_size; i++) {
         uint32_t position = p->number + (uint32_t)i;
         if (position >= AREA_END || is_checksum(position) || is_voltage(position))
-            return fail(p, OFP_FILE_UNKNOWN);
+            return fail_table(p, AT, OFP_FILE_UNKNOWN);
         p->file->has_unknown[IN_AREA(position)] = true;
         p->file->unknown[IN_AREA(position)] = p->list[i];
     }
@@ -774,7 +788,7 @@ static bool read_header(struct parser *p)
     if (table == PROFILE) {
         if (p->file->profiles == 2)
             return fail(p, OFP_FILE_PROFILES);
-        p->file->profiles++;
+        p->file->profile[p->file->profiles++].line = p->place.line;
         p->seen_table[PROFILE_XMP] = p->seen_table[PROFILE_EXPO] = false; /* they may come again */
     } else if ((table == PROFILE_XMP || table == PROFILE_EXPO) && p->file->profiles == 0) {
         return fail(p, OFP_FILE_TABLE_ALONE);
@@ -783,20 +797,23 @@ static bool read_header(struct parser *p)
     }
     p->seen_table[table] = true;
     p->table = table;
+    p->table_line = p->place.line;
     clear(p->seen_key, sizeof p->seen_key);
     return end_of_line(p);
 }
 
 static enum ofp_result parse(const uint8_t *text, size_t size, struct settings_file *file,
-                             size_t *line)
+                             struct ofp_place *place)
 {
     struct parser p;
     size_t next = 0;
+    bool good = true;
 
     clear(&p, sizeof p); /* so p.table is TOP and p.why is OFP_DONE */
     p.file = file;
     start_file(file);
-    for (*line = 1; next < size; (*line)++) {
+    while (good && next < size) {
+        p.place = (struct ofp_place){ p.place.line + 1, NULL };
         p.at = text + next;
         while (next < size && text[next] != '\n')
             next++;
@@ -805,17 +822,20 @@ static enum ofp_result parse(const uint8_t *text, size_t size, struct settings_f
             p.end--; /* CR LF; a CR alone ends no line */
         next += next < size;
         skip_blanks(&p);
-        if (!(p.at == p.end || *p.at == '#' ? end_of_line(&p)
-              : *p.at == '['                ? read_header(&p)
-                                            : read_key(&p)))
-            return p.why;
+        good = p.at == p.end || *p.at == '#' ? end_of_line(&p)
+               : *p.at == '['                ? read_header(&p)
+                                             : read_key(&p);
     }
-    *line = 0;
-    if (!p.seen_version)
-        return OFP_FILE_VERSION;
-    if (file->profiles == 0)
-        return OFP_FILE_PROFILES;
-    close_table(&p);
+    if (good) {
+        p.place = (struct ofp_place){ 0, NULL };
+        if (!p.seen_version)
+            fail(&p, OFP_FILE_VERSION);
+        else if (file->profiles == 0)
+            fail(&p, OFP_FILE_PROFILES);
+        else
+            close_table(&p);
+    }
+    *place = p.place;
     return p.why;
 }
 
@@ -902,8 +922,9 @@ static enum ofp_result take_profile(const uint8_t *from, enum format format, str
 static unsigned count_wrong(const struct settings_file *file, const uint8_t *card,
                             uint8_t area[AREA_SIZE])
 {
+    struct ofp_place place; /* nobody wants to know it here */
     unsigned wrong = 0;
-    if (build(file, card, area) != OFP_DONE)
+    if (build(file, card, area, &place) != OFP_DONE)
         return AREA_SIZE + 1;
     for (uint32_t position = AREA; position < AREA_END; position++)
         if (area[IN_AREA(position)] != card[position] && !is_checksum(position))
@@ -1185,24 +1206,24 @@ static void print_file(struct printer *out, const struct settings_file *file)
 
 /* From the text to the 320 bytes. `card` has passed check_card(). */
 static enum ofp_result text_to_area(const uint8_t *text, size_t size, const uint8_t *card,
-                                    uint8_t area[AREA_SIZE], size_t *line)
+                                    uint8_t area[AREA_SIZE], struct ofp_place *place)
 {
     struct settings_file file;
-    enum ofp_result result = parse(text, size, &file, line);
-    return result == OFP_DONE ? build(&file, card, area) : result;
+    enum ofp_result result = parse(text, size, &file, place);
+    return result == OFP_DONE ? build(&file, card, area, place) : result;
 }
 
 enum ofp_result ofp_write(const uint8_t *file, size_t file_size, uint8_t *card, size_t card_size,
-                          size_t *line)
+                          struct ofp_place *place)
 {
     uint8_t area[AREA_SIZE];
-    size_t stopped_at = 0;
+    struct ofp_place here = { 0, NULL };
     enum ofp_result result = check_card(card, card_size);
 
     if (result == OFP_DONE)
-        result = text_to_area(file, file_size, card, area, &stopped_at);
-    if (line != NULL)
-        *line = stopped_at;
+        result = text_to_area(file, file_size, card, area, &here);
+    if (place != NULL)
+        *place = here;
     /* Section 4: a refusal changes nothing at all. So the card changes here, in one go. */
     for (size_t i = 0; result == OFP_DONE && i < AREA_SIZE; i++)
         card[AREA + i] = area[i];
@@ -1225,8 +1246,8 @@ static enum ofp_result card_to_text(const uint8_t *card, struct printer *out)
 static enum ofp_result confirm(const uint8_t *card, const uint8_t *text, size_t size)
 {
     uint8_t area[AREA_SIZE];
-    size_t line = 0;
-    if (text_to_area(text, size, card, area, &line) != OFP_DONE)
+    struct ofp_place place;
+    if (text_to_area(text, size, card, area, &place) != OFP_DONE)
         return OFP_NOT_CONFIRMED;
     for (size_t i = 0; i < AREA_SIZE; i++)
         if (area[i] != card[AREA + i])

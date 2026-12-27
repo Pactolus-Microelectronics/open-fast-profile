@@ -129,7 +129,37 @@ def test_saving(folder):
         check("a link stays a link", seen == (0, "", {"old file", "link"}) and (folder / "link").is_symlink(), seen)
 
 
-TESTS = [test_start, test_refusals, test_names_of_files, test_same_file, test_saving]
+def test_places(folder):
+    """A refusal names the line and the key. If something is missing, it is the line of the table."""
+    top = 'ofp = "0.1"\n'
+    profile = "[[profile]]\nspeed = 6400\ncl = 40\ntrcd = 40\ntrp = 40\ntras = 80\nvdd_mv = 1100\n"
+    good = top + profile
+    for text, line, key in [
+        (good.replace("cl = 40\n", ""), 2, "cl"),
+        (good.replace("vdd_mv = 1100\n", "[profile.expo]\nvdd_mv = 1100\n"), 2, "vdd_mv"),
+        (good + profile.replace("trp = 40\n", ""), 9, "trp"),
+        (good.replace("tras = 80", "tras = 999"), 2, "tras_ps"),
+        (good + "[evidence]\n", 9, "kind"),
+        (good + '[evidence]\nby = "me"\n[xmp]\npad = 0\n', 9, "kind"),
+        (good + "[[unknown]]\nat = 839\n", 9, "bytes"),
+        (good + "\n\n[[unknown]]\nbytes = [1]\n# the end\n", 11, "at"),
+        (good + "[[unknown]]\nat = 706\nbytes = [1]\n", 9, "at"),
+        (good + "[[unknown]]\nat = 703\nbytes = [1, 1]\n\n[xmp]\npad = 0\n", 9, "at"),
+        (good + "[[unknown]]\nat = 959\nbytes = [1, 1]", 9, "at"),
+        (good.replace("speed = 6400", "speed = 1"), 3, "speed"),
+        (good.replace("cl = 40", "cl = forty"), 4, "cl"),
+        (good + "cl = 40\n", 9, "cl"),
+        (good + "[xmp]\n[xmp]\n", 10, ""),
+        (good + "colour = 1\n", 9, ""),
+        (top + "\n# nothing else\n", 0, ""),
+    ]:
+        (folder / "f").write_bytes(text.encode())
+        code, seen, changed = run(folder, "write", "f", "card", "new")
+        place = "refused: f" + (f", line {line}" if line else "") + (f", key {key}" if key else "") + ": "
+        check(f"names {place}", code == 2 and place in seen and not changed, (code, seen))
+
+
+TESTS = [test_start, test_refusals, test_names_of_files, test_same_file, test_saving, test_places]
 for test in TESTS:
     with tempfile.TemporaryDirectory() as name:
         folder = pathlib.Path(name).resolve()
