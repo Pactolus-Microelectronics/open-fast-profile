@@ -242,7 +242,7 @@ static struct input edit_text(void)
 {
     const struct input *from = &texts[below(text_count)];
     struct input text = { room(from->size), from->size };
-    unsigned edits = below(6);
+    unsigned edits = below(4);
 
     memcpy(text.bytes, from->bytes, from->size);
     while (edits-- > 0) {
@@ -348,12 +348,17 @@ static struct input load(const char *path)
 {
     struct input data = { room(MAX_TEXT), 0 };
     FILE *file = fopen(path, "rb");
+    uint8_t *exact;
     if (file == NULL) {
         printf("can't open %s\n", path);
         exit(1);
     }
     data.size = fread(data.bytes, 1, MAX_TEXT, file);
     fclose(file);
+    exact = room(data.size);
+    memcpy(exact, data.bytes, data.size);
+    free(data.bytes);
+    data.bytes = exact;
     return data;
 }
 
