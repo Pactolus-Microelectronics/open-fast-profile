@@ -1,0 +1,25 @@
+[package]
+name = "ofp-web"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "The Rust crate open-fast-profile as WebAssembly for the playground."
+publish = false
+
+[lib]
+name = "ofp_web"
+path = "src/lib.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+open-fast-profile = { path = "../rust" }
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+
+# Its own workspace, so that building the page never touches rust/Cargo.lock.
+[workspace]
