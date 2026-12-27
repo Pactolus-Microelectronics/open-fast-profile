@@ -27,6 +27,7 @@ jobs:
       # The page may only go out if its WebAssembly passes the whole suite.
       - run: python suite/run.py -- node web/test/ofp.mjs
       - run: node web/test/map.mjs
+      - run: node web/test/words.mjs
       # The browser test needs a package from npm. This job makes the public page, so
       # nothing from npm runs here. Run that test before you start this workflow.
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

@@ -43,7 +43,7 @@ export function working(index, card, f) {
 /** Where the byte stands, counted like in the tables of SPEC.md. */
 function place(byte, f) {
   if (f.format === 'xmp') return `${f.block.name}, position ${byte - f.block.at}`;
-  return f.profile === undefined ? `EXPO, position ${byte - 832}` : `EXPO profile ${f.profile + 1}, position ${byte - 842 - 40 * f.profile}`;
+  return byte < 842 || byte > 921 ? `EXPO, position ${byte - 832}` : `EXPO profile ${byte < 882 ? 1 : 2}, position ${(byte - 842) % 40}`;
 }
 
 /** The latencies that one byte of the bit field stands for. */

@@ -42,7 +42,10 @@ function layRows() {
   const style = getComputedStyle($('main')), wide = parseInt(style.getPropertyValue('--cols'));
   // On a phone the buttons stand above the file. They really move, so the Tab key follows the eye.
   const phone = style.getPropertyValue('--mode').trim() === 'phone', above = $('tools').nextElementSibling === $('sheet');
-  if (phone !== above) $('sheet')[phone ? 'before' : 'after']($('tools'));
+  if (phone !== above) {
+    $('sheet')[phone ? 'before' : 'after']($('tools'));
+    if (phone) $('link').after($('savecard')); else $('top').append($('savecard'));
+  }
   if (rows.wide === wide) return;
   const focused = document.activeElement;
   rows = Object.assign([], { wide });

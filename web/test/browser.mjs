@@ -351,10 +351,13 @@ const cases = {
     assert.deepEqual((await seen()).slice(1), ['XMP 717–718: 6E 31', 'EXPO 848–849: 6E 31']);
     await page.tap('#more');
     assert.deepEqual((await seen()).slice(1), ['XMP 717–718: 08 34', 'EXPO 848–849: 08 34']);
-    assert.ok((await page.locator('#link').boundingBox()).y < 400, 'Copy link is on the first screen too');
+    for (const b of ['#link', '#savecard']) assert.ok((await page.locator(b).boundingBox()).y < 400, `${b} is on the first screen too`);
+    assert.deepEqual((await page.locator('#tools > button').allTextContents()), ['Copy link', 'Save card', 'Open', 'Save file', 'Example']);
     await page.tap('.cell[data-at="848"]');
     assert.match(await page.textContent('#readout'), /Byte 848.*taa_ps/s);
     assert.ok((await page.locator('.cell[data-at="848"]').boundingBox()).width >= 24, 'large enough for a finger');
+    await page.setViewportSize({ width: 1024, height: 768 }); // turned or made wide, the button goes back to the board
+    await page.waitForSelector('#top > #savecard');
   },
 
   async 'a short screen and forced colours stay readable'(open) {

@@ -27,7 +27,11 @@ await Promise.all(['light', 'dark'].map(async colorScheme => {
     if (act) await act(page);
     await page.waitForTimeout(600);
     await page.screenshot({ path: join(folder, [size, state, colorScheme].filter(Boolean).join('-') + '.png') });
-    if (size === 'phone' && !state) await page.screenshot({ path: join(folder, `phone-whole-${colorScheme}.png`), fullPage: true });
+    if (size === 'phone' && !state) {
+      // A picture of the whole page has no bottom of the screen, so the panel goes to its place below the board.
+      await page.evaluate(() => { document.getElementById('readout').style.position = 'static'; });
+      await page.screenshot({ path: join(folder, `phone-whole-${colorScheme}.png`), fullPage: true });
+    }
     await page.close();
   }
 }));

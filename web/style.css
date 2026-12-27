@@ -131,6 +131,7 @@ h2 { font: 700 1.5rem/1 var(--type); letter-spacing: -.02em; word-spacing: -.15e
 
 /* ---- old bytes ---- */
 .old .cell::before { filter: grayscale(.85) brightness(.8); }
+.old [data-o="5"].cell { color: var(--silk); }
 .old #grids { background: repeating-linear-gradient(135deg, transparent 0 14px, #0003 14px 28px); }
 
 /* ---- the drawing ---- */
@@ -174,7 +175,10 @@ a { color: inherit; text-underline-offset: .18em; }
   #mirror, #file { font-size: 16px; }
   #nudge { right: 1.5rem; } #nudge button { width: 2.1rem; }
   #tools { gap: .4rem; padding-top: .8rem; } #said:not(:has(#status:empty)) { padding-top: .2rem; }
-  #tools button { min-height: 2.75rem; } #tools button { padding: 0 .68rem; }
+  /* The two that spread a file stand first, side by side. */
+  #tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #tools button { min-height: 2.75rem; padding: 0 .4rem; grid-column: span 2; } #tools #link, #tools #savecard { grid-column: span 3; } #said { grid-column: 1 / -1; }
+  #tools #savecard:enabled { background: var(--trace); border-color: var(--trace); color: var(--paper); } #tools #savecard:disabled { color: var(--soft); border-color: var(--soft); }
   #note { left: 2.4rem; max-width: calc(100% - 3.4rem); }
   #top, #legend { padding-inline: .9rem 1.5rem; } #grids { padding: 1rem 1.7rem 0 .95rem; }
   .cell { font-size: .88rem; }
