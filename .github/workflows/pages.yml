@@ -1,0 +1,51 @@
+# Builds the playground (web/) and puts it on GitHub Pages.
+# It runs only when a person starts it: Actions, Playground, Run workflow.
+# Before the first run, a person must switch Pages on: Settings, Pages, Build and deployment,
+# Source: GitHub Actions. Without that, the last job fails, and nothing is published.
+name: Playground
+
+on: workflow_dispatch
+
+# No job gets a right that it doesn't name itself.
+permissions: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup target add wasm32-unknown-unknown
+      - run: bash web/build.sh
+      # The page may only go out if its WebAssembly passes the whole suite.
+      - run: python3 suite/run.py -- node web/test/ofp.mjs
+      - run: node web/test/map.mjs
+      - run: node web/test/words.mjs
+      # The browser test needs a package from npm. This job makes the public page, so
+      # nothing from npm runs here. Run that test before you start this workflow.
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: web/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write # GitHub Pages checks with it which workflow built the page.
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

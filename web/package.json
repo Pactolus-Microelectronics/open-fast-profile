@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Only for the tests: it says that the .js files are modules, and names the one package that the browser test needs.",
+  "type": "module",
+  "scripts": { "test": "node test/browser.mjs" },
+  "devDependencies": { "playwright-core": "1.66.1" }
+}

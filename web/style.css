@@ -1,0 +1,234 @@
+/* One idea: a number goes from the paper to two places on the board.
+   The paper is the label that people write. The board is what a motherboard reads.
+   Everything drawn between them runs horizontal, vertical or at 45 degrees. */
+
+@font-face { font-family: "OFP Routed"; src: url(routed-400.woff) format("woff"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "OFP Routed"; src: url(routed-700.woff) format("woff"); font-weight: 700; font-display: swap; }
+
+:root {
+  color-scheme: light dark;
+  --paper: #fff;
+  --ink: #10201b;
+  --soft: #5a6a64;
+  --strip: #fcefc6;
+  --rule: #d3ddd8;
+  --bad: #b3261e;
+  --trace: #00463c;
+  --alarm: #b3261e;
+
+  --mask: #00463c;
+  --deep: #003a31;
+  --silk: #e6f5c8;
+  --silk2: #9fc7b4;
+  --gold: #e2b24c;
+  --bright: #ffd673;
+  --hot: #ff4f97;
+  --dark: #0b201b;
+
+  --type: "OFP Routed", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --text: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  /* How the bytes are laid out. app.js and traces.js read --cols and --mode. */
+  --mode: wide;
+  --cols: 16;
+  /* Twelve rows, and 28 rem for everything else on the board, fill the window. */
+  --row: clamp(1.72rem, (100svh - 28rem) / 12, 3.3rem);
+  --gutter: calc(var(--row) * .25);
+  --cell: calc(var(--row) - var(--gutter));
+}
+@media (prefers-color-scheme: dark) { :root { --paper: #111a18; --ink: #e8f1ed; --soft: #9bb0a8; --strip: #3b3312; --rule: #2b3a36; --trace: #9fc7b4; --mask: #003a31; --deep: #002c25; --alarm: #ff9c92; } }
+*, *::before, *::after { box-sizing: border-box; }
+/* A size that depends on the window would cancel the zoom of the browser. So large screens get larger letters in steps
+   of a tenth. A step of the zoom is never smaller than that, so the text always grows. The reader's own setting counts too. */
+html { font-size: 93.75%; }
+@media (min-height: 780px) {
+  @media (min-width: 1560px) { html { font-size: 103%; } }
+  @media (min-width: 1860px) { html { font-size: 112.5%; } }
+  @media (min-width: 2300px) { html { font-size: 123.5%; } }
+}
+body { margin: 0; background: var(--paper); color: var(--ink); font: 1rem/1.5 var(--text); }
+h1, h2, p { margin: 0; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+/* Buttons are cut at 45 degrees where the browser can do it, and square elsewhere. */
+@supports (corner-shape: bevel) { button, #state b, #note { border-radius: .45rem; corner-shape: bevel; } }
+[hidden] { display: none !important; }
+:focus-visible { outline: 3px solid var(--trace); outline-offset: 2px; }
+#board :focus-visible { outline-color: #fff; }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Usually the page starts long before this line would appear. */
+#wait { padding: .7rem 1.5rem .8rem; background: var(--strip); font-weight: 600; animation: late 1.5s; } .ready #wait { display: none; } #wait.now { animation: none; }
+@keyframes late { 0%, 99% { height: 0; padding-block: 0; visibility: hidden; } }
+#main { position: relative; display: grid; grid-template-columns: clamp(25.6rem, 30vw, 34rem) minmax(0, 1fr); min-height: 100vh; min-height: 100svh; }
+#silk, #net { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#silk { z-index: 2; } #net { z-index: 3; }
+
+/* ---- the paper ---- */
+#paper { display: flex; flex-direction: column; min-width: 0; padding: 1.3rem 0 1rem; }
+header, #intro, #tools, #safe { padding-inline: 1.5rem; }
+h1 { font: 700 2.2rem/1 var(--type); letter-spacing: -.015em; word-spacing: -.24em; }
+#intro { margin-top: .7rem; font-size: .93rem; line-height: 1.42; } #intro p { text-wrap: pretty; } #intro p + p { margin-top: .3rem; } .below { display: none; }
+#foreign { margin: .8rem 1.5rem 0; padding: .3rem .7rem .35rem; background: var(--strip); font-weight: 600; text-wrap: balance; }
+#sheet { flex: 1 1 12rem; margin-top: 1rem; overflow: auto; min-height: 12rem; contain: size; border-block: 1px solid var(--rule); }
+#page { position: relative; padding-block: .5rem; min-height: 100%; }
+#mirror, #file { font: 400 1.06rem/1.62 var(--type); white-space: pre-wrap; overflow-wrap: anywhere; tab-size: 4; font-variant-ligatures: none; }
+/* Clipped, because accents can be stacked until they draw over the next line. */
+.ln { padding: 0 6.2rem 0 3.6rem; min-height: 1.62em; position: relative; overflow: clip; }
+.ln::before { content: attr(data-n); position: absolute; left: 0; width: 2.7rem; text-align: right; color: var(--soft); font-size: .8em; line-height: 2.02; }
+#file { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border: 0; border-radius: 0; padding: .5rem 6.2rem .5rem 3.6rem; background: none; color: transparent; caret-color: var(--ink); resize: none; overflow: hidden; outline-offset: -3px; }
+#file::selection { background: color-mix(in srgb, var(--gold) 45%, transparent); }
+.key { color: var(--ink); } .eq, .comment { color: var(--soft); } .value, .table { font-weight: 700; }
+/* A hidden character. No border and no padding: the field in front has the same letters at the same places. */
+.odd { background: var(--bad); color: #fff; }
+.ln.on, .ln.also { background: var(--strip); }
+.ln.on::before { color: var(--ink); font-weight: 700; }
+.ln.wrong::before { content: "!" attr(data-n); background: var(--bad); color: #fff; font-weight: 700; padding-right: .3rem; }
+.plain #file { position: static; height: 60vh; overflow: auto; color: var(--ink); }
+#nudge { position: absolute; right: 1.2rem; z-index: 2; display: flex; gap: .3rem; height: calc(1.06rem * 1.62); align-items: center; }
+#nudge button { width: 2rem; height: 1.55rem; padding: 0; border: 0; background: var(--trace); color: var(--paper); font: 700 1.05rem/1 var(--type); position: relative; }
+#nudge button::after { content: ""; position: absolute; inset: -.5rem -.15rem; }
+#note { position: absolute; z-index: 2; left: 3.6rem; right: auto; max-width: calc(100% - 4.6rem); background: var(--bad); color: #fff; padding: .2rem .6rem .28rem; font-size: .93rem; line-height: 1.35; pointer-events: none; }
+#tools { display: flex; flex-wrap: wrap; gap: .5rem; padding-top: .9rem; }
+#tools button, #savecard { min-height: 2.5rem; padding: 0 .85rem; border: 1.5px solid currentColor; background: none; font-weight: 600; }
+#tools button:hover { background: var(--strip); }
+/* The two that spread a file: the link here, and Save card on the board. */
+#tools #link { background: var(--trace); border-color: var(--trace); color: var(--paper); }
+#tools #link:hover, #savecard:hover:enabled { text-decoration: underline; text-underline-offset: .2em; }
+#said { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .8rem; font-size: .93rem; }
+#said p { flex: 1 1 12rem; } #said .bad { color: var(--alarm); font-weight: 600; }
+#address { flex-basis: 100%; min-width: 0; font: 400 .85rem/1 var(--type); padding: .5rem; border: 1px solid var(--soft); background: none; }
+#safe { color: var(--soft); font-size: .93rem; padding-top: .7rem; }
+
+/* ---- the board ---- */
+#board { background: var(--mask); color: var(--silk); min-width: 0; display: grid; grid-template-rows: auto auto auto auto 1fr; padding-top: .7rem; }
+#top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-inline: 2.6rem 1.5rem; min-height: 2.6rem; }
+#why { margin-left: auto; font-size: .9rem; line-height: 1.3; text-align: right; color: var(--silk2); text-wrap: balance; }
+#savecard { flex: none; }
+#state b { background: var(--silk); color: var(--dark); padding: .1rem .5rem; }
+#savecard { background: var(--silk); border-color: var(--silk); color: var(--dark); }
+#savecard:disabled { background: none; color: var(--silk2); border-color: var(--silk2); cursor: default; }
+/* What the bytes say, in the two columns of the formats. */
+#facts { padding: .3rem 1.7rem 0 2.6rem; font-size: .94rem; line-height: 1.38; font-variant-numeric: tabular-nums; }
+#facts ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-flow: dense; column-gap: 3.2rem; }
+#facts .xmp { grid-column: 1; } #facts .expo { grid-column: 2; } #facts .both { grid-column: 1 / -1; }
+#facts .volt { white-space: nowrap; } #facts .higher { font-weight: 700; } #facts p, #facts .higher { color: var(--bright); } /* The line above says it already, except on a phone. */
+#facts b { position: absolute; clip-path: inset(50%); }
+#facts .ask { justify-self: start; width: fit-content; margin: .1rem 0 .25rem; padding: .1rem .6rem .15rem; background: var(--bright); color: var(--dark); font-weight: 600; }
+#grids { position: relative; z-index: 1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 3.2rem; padding: .9rem 1.7rem 0 2.6rem; align-items: start; }
+h2 { font: 700 1.5rem/1 var(--type); letter-spacing: -.02em; word-spacing: -.15em; }
+#grids h2 { padding-bottom: .45rem; }
+.part { padding: .3rem 0 .1rem; } #xmp .part + .part { margin-top: .4rem; }
+.label { display: flex; justify-content: space-between; font: 400 .92rem/1.45 var(--type); letter-spacing: -.02em; color: var(--silk2); padding-inline: .1rem; } .label b { font-weight: 700; color: var(--silk); }
+.row { display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); padding-bottom: var(--gutter); }
+.cell { position: relative; display: grid; place-items: center; height: var(--cell); font: 400 .96rem/1 var(--type); color: var(--silk); cursor: pointer; z-index: 0; user-select: none; }
+.cell::before { content: ""; position: absolute; z-index: -1; inset: 0 1.5px; }
+.on-left::before { left: -.5px; } .on-right::before { right: -.5px; }
+
+/* The seven origins. Each has its own shape, so colour is never the only sign. */
+[data-o="0"].cell { color: #9ac6b6; }
+[data-o="1"].cell { color: var(--dark); font-weight: 700; } [data-o="1"].cell::before, [data-o="1"] i { background: var(--gold); }
+[data-o="2"].cell::before, [data-o="2"] i { border: 1.5px solid var(--silk2); }
+[data-o="3"].cell::before, [data-o="3"] i { border: 1.5px dashed var(--silk2); }
+.on-left[data-o="2"].cell::before, .on-left[data-o="3"].cell::before { border-left: 0; } .on-right[data-o="2"].cell::before, .on-right[data-o="3"].cell::before { border-right: 0; }
+[data-o="4"].cell { color: var(--dark); font-weight: 700; } [data-o="4"].cell::before, [data-o="4"] i { background: var(--silk); }
+[data-o="5"].cell { color: var(--dark); font-weight: 700; } [data-o="5"].cell::before, [data-o="5"] i { background: var(--hot); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); }
+[data-o="6"].cell::before, [data-o="6"] i { background: #1c7566; border-radius: 1em; } .on-left[data-o="6"].cell::before { border-radius: 0 1em 1em 0; } .on-right[data-o="6"].cell::before { border-radius: 1em 0 0 1em; }
+
+/* An origin is chosen: the other bytes lose their pads, and stay readable. */
+.some #grids .cell:not(.lit) { color: var(--silk2); font-weight: 400; } .some #grids .cell:not(.lit)::before { opacity: 0; }
+.cell.lit { font-weight: 700; } .cell.lit[data-o="1"]::before { background: #fff0b8; }
+.cell:focus-visible { outline-offset: 1px; z-index: 2; }
+
+#legend { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: .1rem .1rem; padding: .5rem 1.2rem .4rem 2.15rem; }
+#legend button { display: flex; align-items: center; gap: .45rem; min-height: 2.1rem; padding: 0 .45rem; border: 0; background: none; font-size: .9rem; }
+#legend button:hover:enabled { background: var(--deep); } #legend button:disabled { opacity: .55; cursor: default; }
+#legend [aria-pressed=true] { background: var(--deep); box-shadow: inset 0 -3px var(--bright); }
+#legend i { width: 1.35rem; height: .95rem; display: grid; place-items: center; font: 700 .8rem/1 var(--type); color: var(--dark); } #legend [data-o="0"] i::before { content: "00"; color: #9ac6b6; }
+#legend b { font: 700 1rem/1 var(--type); }
+
+#readout { background: var(--deep); padding: .8rem 1.7rem .9rem 2.6rem; display: grid; grid-template-columns: 11.5rem minmax(0, 1fr); gap: 1.2rem; min-height: 7.9rem; align-content: start; position: sticky; bottom: 0; z-index: 4; }
+#big { font: 700 1.6rem/1.1 var(--type); letter-spacing: -.05em; display: flex; align-items: center; gap: .7rem; align-self: start; }
+#big .cell { width: 2.9rem; height: 2.3rem; font-size: 1.35rem; letter-spacing: 0; cursor: default; flex: none; }
+.main { font: 400 1.5rem/1.2 var(--type); letter-spacing: -.03em; overflow-wrap: anywhere; } .main b { font-weight: 700; margin-right: .5rem; }
+/* Accents of a stranger can be stacked very high. They end where their line ends. */
+#words p:not(.more), .go, #note, #status { overflow-y: clip; }
+#words p + p { margin-top: .3rem; } .where { color: var(--silk2); }
+.more { display: flex; flex-wrap: wrap; gap: .4rem; } .more:empty { display: none; }
+.go { border: 1.5px solid var(--silk2); background: none; min-height: 2rem; padding: 0 .6rem; font: 400 1.15rem/1.2 var(--type); letter-spacing: -.02em; text-align: left; overflow-wrap: anywhere; } .go:hover { background: var(--mask); }
+
+/* ---- old bytes ---- */
+.old .cell::before { filter: grayscale(.85) brightness(.8); }
+.old [data-o="5"].cell { color: var(--silk); }
+.old #grids { background: repeating-linear-gradient(135deg, transparent 0 14px, #0003 14px 28px); }
+
+/* ---- the drawing ---- */
+#silk path { fill: none; stroke: var(--silk2); stroke-width: 1.25; opacity: .7; }
+#net path { fill: none; stroke-linejoin: round; stroke-linecap: round; }
+.under { stroke: url(#edge); stroke-width: .42rem; } .copper { stroke: url(#copper); stroke-width: .17rem; } .also { stroke-width: .1rem; stroke-dasharray: 5 4; }
+.via { fill: var(--paper); stroke: var(--trace); stroke-width: 2.6; }
+#net .frame { stroke: var(--bright); stroke-width: .16rem; }
+#net .pulse { stroke: #fff; stroke-width: 4; stroke-dasharray: .12 1; stroke-dashoffset: .12; opacity: 0; animation: run .45s linear; }
+@keyframes run { from { stroke-dashoffset: .12; opacity: 1; } to { stroke-dashoffset: -1; opacity: 1; } }
+.ink { stop-color: var(--trace); } .bright { stop-color: var(--bright); } .none { stop-opacity: 0; } .under-stop, stop.under { stop-color: var(--mask); }
+
+footer { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.5rem 3rem; padding: 2.4rem 1.7rem 2.4rem 1.5rem; }
+footer h2 { margin-bottom: .6rem; } footer p + p { margin-top: .6rem; } footer p { max-width: 62ch; text-wrap: pretty; } #marks { grid-column: 1 / -1; color: var(--soft); font-size: .93rem; max-width: none; }
+code { font-family: var(--type); }
+a { color: inherit; text-underline-offset: .18em; }
+
+/* A small laptop or a tablet: the two formats below each other. */
+@media (max-width: 1180px) {
+  :root { --mode: stack; --row: 2.1rem; }
+  #grids { grid-template-columns: minmax(0, 1fr); gap: 1.4rem; }
+  #facts ul { display: block; }
+  h1 { font-size: 2.05rem; }
+  #readout { grid-template-columns: auto minmax(0, 1fr); }
+  footer { grid-template-columns: minmax(0, 1fr); }
+}
+/* A phone: the paper above the board. */
+@media (max-width: 760px) {
+  :root { --mode: phone; --cols: 12; --row: 2.3rem; }
+  html { font-size: 100%; }
+  /* The board's box goes away, so that the panel with the explanation can stay at the
+     bottom of the screen all the way, also while the reader is still at the file. */
+  #main { display: block; }
+  #board { display: contents; }
+  #top, #grids, #legend, #facts { background-color: var(--mask); }
+  /* A piece of the board on the paper, because it shows what the bytes say. */
+  #facts { margin: .8rem 1rem 0; padding: .4rem .7rem .5rem; color: var(--silk); font-size: .85rem; }
+  #facts b { position: static; clip-path: none; background: var(--silk); color: var(--dark); padding: 0 .4rem; }
+  #top { padding-top: .7rem; }
+  #paper { display: block; }
+  header, #intro, #tools, #safe { padding-inline: 1rem; } #foreign { margin-inline: 1rem; } .beside { display: none; } .below { display: inline; }
+  h1 { font-size: 2.1rem; }
+  #sheet { contain: none; overflow: visible; margin-top: .8rem; }
+  .ln, #file { padding-left: 2.3rem; padding-right: 5.6rem; } .ln::before { width: 1.8rem; }
+  #mirror, #file { font-size: 1rem; }
+  #nudge { right: 1.5rem; } #nudge button { width: 2.1rem; }
+  #tools { gap: .4rem; padding-top: .8rem; } #said:not(:has(#status:empty)) { padding-top: .2rem; }
+  /* The two that spread a file stand first, side by side. */
+  #tools { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  #tools button { min-height: 2.75rem; padding: 0 .4rem; grid-column: span 2; } #tools #link, #tools #savecard { grid-column: span 3; } #said, #tools #why { grid-column: 1 / -1; } #tools #why { margin: 0; max-width: none; text-align: left; color: var(--soft); }
+  #tools #savecard:enabled { background: var(--trace); border-color: var(--trace); color: var(--paper); } #tools #savecard:disabled { color: var(--soft); border-color: var(--soft); }
+  #note { left: 2.4rem; max-width: calc(100% - 3.4rem); }
+  #top, #legend { padding-inline: .9rem 1.5rem; } #grids { padding: 1rem 1.7rem 0 .95rem; }
+  .cell { font-size: .88rem; }
+  #readout { grid-template-columns: minmax(0, 1fr); gap: .3rem; padding: .7rem .95rem .8rem; min-height: 0; border-top: 1.5px solid var(--silk2); }
+  [data-kind=line] #big { display: none; } #big { font-size: 1.1rem; } #big .cell { width: 2.2rem; height: 1.7rem; font-size: 1.05rem; } .main { font-size: 1.3rem; } .go { font-size: .85rem; padding: 0 .4rem; }
+  footer { padding: 1.6rem 1rem; }
+}
+/* A phone on its side, or a page at 200 percent: the panel leaves more than half of the screen free. */
+@media (max-height: 560px) { #readout { max-height: 42svh; overflow-y: auto; } }
+/* The reader's own colours. The browser drops ours, so the shapes are drawn with system colours. */
+@media (forced-colors: active) {
+  #file { color: CanvasText; } #mirror .text { visibility: hidden; }
+  .ln.on { outline: 2px solid Highlight; outline-offset: -2px; }
+  [data-o="1"], [data-o="5"] { forced-color-adjust: none; }
+  [data-o="1"].cell { color: Canvas; } [data-o="1"].cell::before, .cell.lit[data-o="1"]::before, [data-o="1"] i { background: CanvasText; }
+  [data-o="5"].cell, [data-o="5"] i { color: HighlightText; } [data-o="5"].cell::before, [data-o="5"] i { background: Highlight; }
+  [data-o="4"].cell::before, [data-o="4"] i { border: 4px double; }
+  [data-o="6"].cell::before, [data-o="6"] i { border: 1.5px solid; }
+  #legend button { color: ButtonText; } .cell.lit { outline: 2px solid Highlight; }
+}
+@media (prefers-reduced-motion: reduce) { *:not(#wait), *::before, *::after { animation: none !important; transition: none !important; } }
