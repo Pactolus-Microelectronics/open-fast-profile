@@ -1,0 +1,37 @@
+name: A dump of a stick
+description: The 1,024 bytes of a DDR5 stick that you own, above all one with EXPO 1.2
+title: "Dump: "
+body:
+  - type: markdown
+    attributes:
+      value: First make a clean copy, as [CONTRIBUTING.md](https://github.com/Pactolus-Microelectronics/open-fast-profile/blob/main/CONTRIBUTING.md) shows. An issue is public, and others can copy it before you delete it.
+  - type: input
+    id: product
+    attributes:
+      label: Product
+      description: Maker, name and part number, as they stand on the box or the label
+    validations:
+      required: true
+  - type: input
+    id: numbers
+    attributes:
+      label: Numbers on the box
+      placeholder: DDR5-6000 CL30-38-38-96 1.35 V, EXPO
+  - type: textarea
+    id: dump
+    attributes:
+      label: The clean dump
+      description: Drop a zip file with clean.bin here. Say if you changed a profile on this stick yourself.
+    validations:
+      required: true
+  - type: checkboxes
+    id: promise
+    attributes:
+      label: Your permission
+      options:
+        - label: I own this stick and read it myself.
+          required: true
+        - label: Bytes 514 to 520, 555 to 639 and 960 to 1023 are zero.
+          required: true
+        - label: You may publish these bytes under CC0 1.0, so that everybody may use them.
+          required: true
