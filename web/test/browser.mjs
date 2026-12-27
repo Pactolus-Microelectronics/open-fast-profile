@@ -758,6 +758,16 @@ const cases = {
     assert.match(await status(page), /This is the example again/);
   },
 
+  async 'sentence: a card that only looks empty'(open) {
+    // Both profiles look absent, but their bytes hold 1.50 V. "No fast profile yet" would hide that.
+    const card = tool(attacks(t => tool(t))['no clock in both formats'][0]), page = await open();
+    await choose(page, file('quiet.bin', card));
+    assert.match(await status(page), /^quiet\.bin has no fast profile that OFP can read, but bytes 640 to 959 aren't empty\. The example stays, and is written on this card now\.$/);
+    await right(page, tool(example, card));
+    await choose(page, file('blank.bin', cardA));
+    assert.match(await status(page), /^blank\.bin has no fast profile yet\./);
+  },
+
   async 'every sentence says whose file it is'(open) {
     const linked = example.replace('cl = 38', 'cl = 40'), go = (page, h) => page.evaluate(x => { document.getElementById('status').textContent = ''; location.hash = x; }, h);
     const damaged = async page => { await go(page, '#ofp1.damaged' + Math.random()); await page.waitForFunction(() => document.getElementById('status').textContent); return status(page); };
@@ -813,6 +823,7 @@ const cases = {
     await page.waitForFunction(() => /couldn't start/.test(document.getElementById('live')?.textContent));
     assert.match(await status(page), /couldn't start/);
     assert.ok(await page.evaluate(() => document.getElementById('main').inert));
+    assert.ok(await page.evaluate(() => !document.getElementById('live').closest('[inert]')), 'a screen reader can reach the message');
     problems.length = 0; // the browser reports the missing file that this case has just provoked
   },
 

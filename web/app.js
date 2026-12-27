@@ -592,7 +592,9 @@ async function open(file) {
     const stays = whose(about);
     // The card is the reader's own from now on, so the example on it is worth keeping. A stranger's file stays a stranger's.
     show({ text: fileText(), base: own, about: { ...about, mine: about.mine || !about.foreign, link: '' } });
-    return say(`${name} has no fast profile yet. ${stays} stays, and is written on this card now.`);
+    // A profile without a clock counts as absent, but its bytes can still hold a voltage.
+    const left = bytes.subarray(640, 960).some(b => b && b !== 255);
+    return say(`${name} has no fast profile ${left ? 'that OFP can read, but bytes 640 to 959 aren\'t empty' : 'yet'}. ${stays} stays, and is written on this card now.`);
   }
   say(`${name}: ${whyNotCard(answer, bytes, ofp.check)} Nothing has changed.`, { bad: true });
 }
