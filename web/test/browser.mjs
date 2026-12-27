@@ -829,9 +829,12 @@ const cases = {
   },
   async 'sentence: the first screen says what this is, and how far it is'(open) {
     for (const viewport of [{ width: 390, height: 844 }, { width: 1024, height: 768 }, { width: 1366, height: 657 }, { width: 1440, height: 810 }]) {
-      const page = await open('', { viewport }), words = await page.innerText('#intro'), box = await page.locator('#intro').boundingBox(), panel = await page.locator('#readout').boundingBox();
-      for (const part of [/1,024 bytes/, /its card/, /dump is a copy/, viewport.width < 760 ? /Above.*below/s : /Left.*right/s, /draft/, /every byte that the factory wrote/, /one real stick/, /haven't started a computer with a card made this way/]) assert.match(words, part, `${viewport.width} pixels`);
+      const page = await open('', { viewport }), words = (await page.innerText('#intro')).replace(/\s+/g, ' '), box = await page.locator('#intro').boundingBox(), panel = await page.locator('#readout').boundingBox();
+      for (const part of [/1,024 bytes/, /its card/, /dump is a copy/, viewport.width < 760 ? /Below is one small text file, and under it the bytes/ : /Left is one small text file, right the bytes/, /draft/, /every byte that the factory wrote/, /one real stick/, /haven't started a computer with a card made this way/]) assert.match(words, part, `${viewport.width} pixels`);
       assert.ok(box.y >= 0 && box.y + box.height <= (viewport.width < 760 ? panel.y : viewport.height), `on the first screen of ${viewport.width} pixels`);
+      // And the places are true: the file and the board really stand where the sentence says.
+      const [file, board] = [await page.locator('#sheet').boundingBox(), await page.locator('#xmp').boundingBox()];
+      assert.ok(viewport.width < 760 ? box.y + box.height <= file.y && file.y + file.height <= board.y : file.x + file.width <= board.x, `the places at ${viewport.width} pixels`);
       // The number that everything starts from is on the first screen too, except on a phone.
       if (viewport.width > 760) { const [cl, sheet] = [await page.locator('.ln.on').boundingBox(), await page.locator('#sheet').boundingBox()]; assert.ok(cl.y + cl.height <= Math.min(sheet.y + sheet.height, viewport.height), `cl is in sight at ${viewport.width} pixels`); }
       assert.doesNotMatch(await page.textContent('body'), /(white|green) part/, 'in dark mode nothing is white');

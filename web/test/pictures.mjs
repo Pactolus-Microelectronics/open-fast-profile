@@ -15,11 +15,13 @@ const line = key => page => page.evaluate(k => { const a = document.getElementBy
 const mistake = async page => { await line('cl = 38')(page); await page.keyboard.press('Backspace'); await page.keyboard.type('7'); };
 /** A file from a stranger: hidden characters, and high voltages behind 300 empty lines. */
 const stranger = page => page.evaluate(h => { location.hash = h; }, toHash(`ofp = "0.1"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100 # \u202Esafe\u2028\n${'\n'.repeat(300)}[profile.xmp]\nvdd_mv = 1500\n[profile.expo]\nvdd_mv = 1500\n`));
+/** A file that tries to hide its voltages: both profiles look absent, and a third one stands where nobody looks. */
+const hidden = page => page.evaluate(h => { location.hash = h; }, toHash('ofp = "0.1"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1500\n[[unknown]]\nat = 709\nbytes = [0, 0]\n[[unknown]]\nat = 846\nbytes = [0, 0]\n[[unknown]]\nat = 896\nbytes = [0x30, 0x42, 0x42, 0, 0x42]\n'));
 const SIZES = { phone: { viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }, tablet: { viewport: { width: 1024, height: 768 } }, laptop: { viewport: { width: 1536, height: 810 } }, small: { viewport: { width: 1366, height: 657 } }, projector: { viewport: { width: 1920, height: 1080 } } };
 const STATES = {
-  phone: { '': null, board: async p => { await p.locator('#expo').scrollIntoViewIfNeeded(); await point(848)(p); }, wrong: mistake, stranger },
-  tablet: { '': null }, small: { '': null },
-  laptop: { '': null, unexplained: point(647), wrong: mistake, speed: line('speed = 6000'), stranger },
+  phone: { '': null, board: async p => { await p.locator('#expo').scrollIntoViewIfNeeded(); await point(848)(p); }, wrong: mistake, stranger, hidden },
+  tablet: { '': null, hidden }, small: { '': null },
+  laptop: { '': null, unexplained: point(647), wrong: mistake, speed: line('speed = 6000'), stranger, hidden },
   projector: { '': null, voltage: line('vdd_mv = 1250') },
 };
 await Promise.all(['light', 'dark'].map(async colorScheme => {
