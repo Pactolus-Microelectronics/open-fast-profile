@@ -97,7 +97,7 @@ export const FIELDS = [];
 export const FIELD_AT = Array(LENGTH);
 for (const f of FIELDS) for (let i = 0; i < f.len; i++) FIELD_AT[f.at - AREA + i] = f;
 
-const isFine = key => FINE_EXPO.includes(key);
+export const isFine = key => FINE_EXPO.includes(key);
 const LINE = /^[ \t]*(?:(\[\[?[^\]]*\]\]?)|([A-Za-z0-9_]+)[ \t]*=[ \t]*("[^"]*"|\[[^\]]*\]|[A-Za-z0-9]+))/;
 const numbers = list => list.slice(1, -1).split(',').map(Number);
 

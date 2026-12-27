@@ -1,7 +1,8 @@
 /* Plain sentences: what a byte is, what a line does, and why a file is refused.
    Everything here returns strings. The page shows them with textContent only. */
 
-import { AREA, FIELD_AT, KEYS, REQUIRED, XMP_ONLY } from './fields.js';
+import { AREA, FIELD_AT, isFine, KEYS, REQUIRED, XMP_ONLY } from './fields.js';
+import { hiddenIn } from './hidden.js';
 
 const big = n => n.toLocaleString('en-US');
 const hex = b => b.toString(16).toUpperCase().padStart(2, '0');
@@ -187,7 +188,9 @@ const VALUES = Object.assign(Object.create(null), {
 /** Why the module refused a file, in words for the line where it happened. */
 export function whyNot({ kind, line }, text, index) {
   const raw = text.split(/\r?\n/)[line - 1] ?? '', { key, table } = index.lines[line] ?? {};
-  const code = raw.replace(/#.*/, '').trim();
+  // Only a comment may hold a character that isn't ASCII. A hidden one is hard to find without its name.
+  const code = raw.split('#', 1)[0].trim(), [hidden] = hiddenIn(raw.split('#', 1)[0].replace(/\r$/, ''));
+  if (hidden) return `This line holds a hidden character, ${hidden}. Delete it, or type the line again.`;
   switch (kind) {
     case 'version': return code.startsWith('ofp') ? 'This page knows only version "0.1".' : 'The file must start with ofp = "0.1". Only comments may stand before it.';
     case 'form': {

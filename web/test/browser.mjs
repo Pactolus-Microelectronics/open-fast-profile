@@ -15,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toHash } from '../link.js';
+import { load } from '../ofp.js';
 import { browser as launch, serve } from './serve.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url)), folder = mkdtempSync(join(tmpdir(), 'ofp-'));
@@ -27,6 +28,11 @@ function python(text, card = cardA) {
   execFileSync(process.env.PYTHON ?? 'python', [join(root, 'ofp.py'), 'write', file(`file-${n}`, text), file(`card-${n}`, card), out]);
   return readFileSync(out);
 }
+
+/** What the page's own tool says about exactly these bytes. For files on which ofp.py is stricter:
+    it refuses a control character in a comment, and rust/ takes it. The page must not hide which one it runs. */
+const module = await load(readFileSync(new URL('../dist/ofp.wasm', import.meta.url)));
+const tool = (t, card = cardA) => { const w = module.write(Buffer.from(t), card); return w.ok ? Buffer.from(w.card) : null; };
 
 const site = await serve(), edge = await launch(), requests = [];
 /** Opens windows for one case. Every request and every error of every window is written down. */
@@ -238,7 +244,7 @@ const cases = {
     await slow(toHash('ofp = "0.1"\n[[profile]]\n' + 'cl = 38\n'.repeat(1_900)), async p => assert.match(await p.textContent('#note'), /already there/));
     // Characters that end a line for a regular expression, but not for a file. Then many spaces before a letter.
     for (const end of ['\u2028', '\u2029', '\r']) for (const n of [300, 5_000]) await slow(toHash(' '.repeat(n) + '#' + end), async p => assert.equal(await p.locator('.ln').count(), 1));
-    await slow(toHash(' '.repeat(16_000) + 'a'), async p => assert.match(await p.textContent('#note'), /must start/));
+    await slow(toHash(' '.repeat(16_000) + 'a'), async p => assert.match(await p.textContent('#note'), /needs a key/));
     assert.equal(toHash('a'.repeat(16_385)), null, 'the page makes no link that it wouldn\'t open');
   },
 
@@ -430,7 +436,7 @@ const cases = {
     await cursor(page, 'vdd_mv = 1250');
     await page.waitForFunction(() => /U\+202E/.test(document.getElementById('words').textContent));
     assert.equal(await page.locator('.ln').last().evaluate(l => getComputedStyle(l).overflowY), 'clip');
-    await right(page, python(t.replace('cl_list = [38]\n', '')));
+    await right(page, tool(t.replace('cl_list = [38]\n', '')));
   },
 
   ...Object.fromEntries(Object.entries({
@@ -440,10 +446,10 @@ const cases = {
     'CR CR LF': example.replaceAll('\n', '\r\n').replace('# ', '# \r\r\n# '),
     'private characters': example + '# \uE000\uE001\uF8FF\u{F0000}\u{F0001}\n',
   }).map(([name, t]) => [`exact bytes: a link with ${name}`, async open => {
-    const tool = () => { try { return python(t).subarray(640, 960).toString('hex'); } catch { return 'refused'; } };
     const page = await open(toHash(t));
     assert.equal(await page.locator('.ln').count(), t.split('\n').length, 'only LF starts a line');
-    assert.equal(await page.getAttribute('#file', 'aria-invalid') === 'true' ? 'refused' : (await bytes(page)).toString('hex'), tool(), 'the same answer as ofp.py');
+    await right(page, tool(t), 'the answer of the tool for the bytes that came in');
+    await right(page, python(example), 'and no part of a comment became a setting');
     assert.equal((await download(page, '#savefile')).body.toString(), t, 'Save file gives the same bytes');
     await page.click('#link');
     assert.equal(new URL(await page.inputValue('#address')).hash, toHash(t), 'Copy link too');
@@ -471,7 +477,7 @@ const cases = {
   },
   async 'exact bytes: copy and paste'(open) {
     const page = await open();
-    for (const t of ['# x\u202Ey\u00A0z', '# x\ry']) {
+    for (const t of ['# x\u202Ey\u00A0z', '# x\x07y']) {
       await page.evaluate(x => navigator.clipboard.writeText(x), t);
       await page.fill('#file', '');
       await page.focus('#file');

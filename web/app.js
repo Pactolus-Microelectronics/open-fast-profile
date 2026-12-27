@@ -4,11 +4,14 @@
      base   the card that the file is written on
      good   the last file that was right, with its bytes
      sel    what the reader points at: a line, a byte or an origin
+   The field shows a stand-in for every hidden character. fileText() is the real file, and
+   area.value is only for positions and for painting; see hidden.js.
    Text from files and links only ever goes into textContent and value. */
 
 import { load } from './ofp.js';
 import { AREA, FIELD_AT, Index, KEYS, step } from './fields.js';
 import { aboutByte, aboutLine, ORIGIN_NAMES, whyNot, whyNotCard } from './explain.js';
+import { hiddenIn, RUNS, spelled, StandIns } from './hidden.js';
 import { fromHash, lineCount, LINK_BYTES, TEXT_LINES, toHash } from './link.js';
 import { drawNet, drawSilk } from './traces.js';
 
@@ -20,6 +23,7 @@ const make = (tag, cls, ...inside) => { const e = document.createElement(tag); i
 const hex = b => b.toString(16).toUpperCase().padStart(2, '0');
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 const encode = text => new TextEncoder().encode(text);
+const signs = new StandIns(), fileText = () => signs.read(area.value);
 
 let ofp, start, base, good = null, wrong = null, now = new Index(''), sel = { line: 1 };
 
@@ -114,11 +118,16 @@ $('legend').append(...keys);
 
 /* ---- the file: a textarea for writing, and behind it the same text, painted ---- */
 
-const TOKENS = /^([ \t]*)(?:(\[[^#]*)|([^=#"]*)(=)?([^#"]*(?:"[^"]*"?)?[^#]*))?(#.*)?$/;
+/* Each part takes all that it can, and what is left always fits the next part. So the pattern
+   never tries a second way, however long the line is. The flag s matters: without it, `.` stops
+   at U+2028, the end of the line is never reached, and every way is tried. */
+const TOKENS = /^([ \t]*)(?:(\[[^#]*)|([^=#"]*)(=)?([^#"]*(?:"[^"]*"?)?[^#]*))?(#.*)?$/s;
 function paintLine(el, raw) {
   const [, blank = '', table, key, eq, value, comment] = TOKENS.exec(raw) ?? [null, raw];
   const text = make('span', 'text', blank);
-  for (const [cls, part] of [['table', table], ['key', key], ['eq', eq], ['value', value], ['comment', comment]]) if (part) text.append(make('span', cls, part));
+  for (const [cls, part] of [['table', table], ['key', key], ['eq', eq], ['value', value], ['comment', comment]]) {
+    if (part) text.append(make('span', cls, ...part.split(RUNS).map((bit, i) => i % 2 ? make('span', 'odd', bit) : bit)));
+  }
   // Whatever the pattern missed is still shown: the painted text must equal the text.
   if (text.textContent !== raw) text.replaceChildren(raw);
   el.replaceChildren(text);
@@ -137,7 +146,7 @@ function caretLine() {
 
 /** The text or the card has changed: ask the module again, and draw everything. */
 function update(flash = false) {
-  const text = area.value, bytes = encode(text);
+  const text = fileText(), bytes = encode(text);
   const long = bytes.length > TEXT_BYTES || lineCount(text) > TEXT_LINES;
   $('page').classList.toggle('plain', long);
   if (long) {
@@ -149,7 +158,7 @@ function update(flash = false) {
     now = new Index(text);
     wrong = answer.ok ? null : { line: answer.line, message: whyNot(answer, text, now) };
     if (answer.ok) good = { text, index: now, card: answer.card, origins: answer.origins };
-    paintFile(text.split('\n'));
+    paintFile(area.value.split('\n'));
   }
   const changed = paintBytes(flash);
   paintState();
@@ -243,10 +252,16 @@ function readout(bytes) {
     }
     const said = aboutLine(sel.line, good, lineText(sel.line), fields);
     if (!fields.length && now.lines[sel.line]?.key in KEYS) more.append('It changes no byte in this file, because something more exact wins.');
-    words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || 'Empty line')), make('p', '', said), more);
+    words.replaceChildren(make('p', 'main', make('b', '', lineText(sel.line) || 'Empty line')), make('p', '', said + hiddenNote(sel.line)), more);
   }
 }
-const lineText = n => { const t = (area.value.split('\n')[n - 1] ?? '').trim(); return t.length > 46 ? t.slice(0, 45) + '…' : t; };
+const realLine = n => signs.read(area.value.split('\n')[n - 1] ?? '');
+const lineText = n => { const t = spelled(realLine(n).slice(0, 200)).trim(); return t.length > 46 ? t.slice(0, 45) + '…' : t; };
+/** A sentence with the names of the hidden characters in a line, or nothing. */
+function hiddenNote(line) {
+  const all = hiddenIn(realLine(line)), names = [...new Set(all)];
+  return all.length ? ` This line holds ${plural(all.length, 'hidden character')}: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' and others' : ''}.` : '';
+}
 const runs = bytes => bytes.reduce((all, b) => { const last = all.at(-1); if (last?.at(-1) === b - 1) last.push(b); else all.push([b]); return all; }, []);
 
 function toByte(byte) {
@@ -256,7 +271,7 @@ function toByte(byte) {
 /** Puts the cursor on the value of a line, and marks the value if it is meant to be replaced. */
 function putCursor(line, mark) {
   const lines = area.value.split('\n'), raw = lines[line - 1] ?? '', from = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
-  const end = from + raw.replace(/\s*(#.*)?$/, '').length, eq = raw.indexOf('=');
+  const comment = TOKENS.exec(raw)?.[6] ?? '', end = from + raw.slice(0, raw.length - comment.length).trimEnd().length, eq = raw.indexOf('=');
   area.setSelectionRange(mark && eq >= 0 ? Math.min(end, from + eq + 2) : end, end);
 }
 function toLine(line) {
@@ -376,7 +391,30 @@ function edited() {
   update(true);
   if (!still.matches) for (const b of $('words').querySelectorAll('.go')) b.animate([{ background: '#ffd673', color: '#0b201b' }, {}], { duration: 500, easing: 'ease-out' });
 }
-area.addEventListener('input', () => { sel = { line: caretLine() }; edited(); });
+function typed() {
+  const tidy = signs.tidy(area.value);
+  if (tidy !== area.value) { const caret = signs.tidy(area.value.slice(0, area.selectionStart)).length; area.value = tidy; area.setSelectionRange(caret, caret); }
+  sel = { line: caretLine() };
+  edited();
+}
+// Not in the middle of a letter that takes several keys, as in Chinese or Japanese.
+area.addEventListener('input', e => { if (!e.isComposing) typed(); });
+area.addEventListener('compositionend', typed);
+/* The clipboard always holds the real text. Without a hidden character in it, the browser does all of this itself. */
+area.addEventListener('paste', e => {
+  const text = e.clipboardData.getData('text/plain').replaceAll('\r\n', '\n'), shown = signs.show(text);
+  if (shown === text) return;
+  e.preventDefault();
+  document.execCommand('insertText', false, shown);
+});
+for (const kind of ['copy', 'cut', 'dragstart']) area.addEventListener(kind, e => {
+  const shown = area.value.slice(area.selectionStart, area.selectionEnd), text = signs.read(shown);
+  if (shown === text) return;
+  (e.clipboardData ?? e.dataTransfer).setData('text/plain', text);
+  if (kind === 'dragstart') return;
+  e.preventDefault();
+  if (kind === 'cut') document.execCommand('delete');
+});
 
 /* ---- open, save, link ---- */
 
@@ -387,12 +425,12 @@ function say(words, more = {}) {
   if (more.undo) $('undo').onclick = () => { show(more.undo); say('Your file is back.'); $('address').hidden = true; };
   if (!more.link) $('address').hidden = true;
 }
-const snapshot = () => ({ text: area.value, base, good });
+const snapshot = () => ({ text: fileText(), base, good });
 /** Puts another file, and maybe another card, on the page. Without `good` nothing of the old file stays. */
 function show({ text, base: other = base, good: last = null }) {
   base = other;
   good = last;
-  area.value = text;
+  area.value = signs.open(text);
   $('sheet').scrollTop = 0;
   sel = { line: 1 };
   update();
@@ -410,14 +448,14 @@ function save(name, content, type) {
   setTimeout(() => URL.revokeObjectURL(url), 10_000);
 }
 
-$('savefile').onclick = () => { save('profile.ofp.toml', area.value, 'application/toml'); say('Saved profile.ofp.toml.'); };
+$('savefile').onclick = () => { save('profile.ofp.toml', fileText(), 'application/toml'); say('Saved profile.ofp.toml.'); };
 $('savecard').onclick = () => {
   const name = base === start.base ? 'new-card.bin' : base.name.replace(/\.[^.]*$/, '') + '-new.bin';
   save(name, good.card, 'application/octet-stream');
   say(`Saved ${name}, 1,024 bytes. Only bytes 640 to 959 come from this page; the rest is ${base.name}.`);
 };
 $('link').onclick = async () => {
-  const hash = toHash(area.value);
+  const hash = toHash(fileText());
   if (!hash) return say(`This file is too long for a link, which takes up to ${LINK_BYTES / 1024} KB. Save it and send the file.`, { bad: true });
   const address = $('address'), fromCard = good && !wrong ? good.origins.reduce((n, o) => n + (o === 2), 0) : 0;
   address.value = location.href.split('#')[0] + hash;
@@ -441,13 +479,14 @@ addEventListener('drop', async e => { e.preventDefault(); const file = e.dataTra
 
 /** A card or an OFP file from the reader's computer. A refusal leaves everything as it was. */
 async function open(file) {
-  const name = file.name.length > 40 ? file.name.slice(0, 39) + '…' : file.name, undo = snapshot();
+  const full = spelled(file.name), name = full.length > 40 ? full.slice(0, 39) + '…' : full, undo = snapshot();
   if (file.size > TEXT_BYTES) return say(`${name} is too large. A card has exactly 1,024 bytes, and a file has up to 64 KB.`, { bad: true });
   let bytes, text = null;
   try { bytes = new Uint8Array(await file.arrayBuffer()); } catch { return say(`The browser couldn't read ${name}.`, { bad: true }); }
   try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { /* not a text */ }
-  // A card always holds control characters, a text never does. So a text of 1,024 bytes stays a text.
-  if (text !== null && !/[\0-\x08\x0B\x0C\x0E-\x1F]/.test(text)) {
+  if (!bytes.length) return say(`${name} is empty. Nothing has changed.`, { bad: true });
+  // A card always holds bytes that are 0, a text never does. So a text of 1,024 bytes stays a text.
+  if (text !== null && !text.includes('\0')) {
     if (lineCount(text) > TEXT_LINES) return say(`${name} has more than 2,000 lines, so it is no OFP file.`, { bad: true });
     if (text.startsWith('\uFEFF')) return say(`${name} starts with a byte order mark. Save it as plain UTF-8, then open it again.`, { bad: true });
     show({ text });
@@ -485,7 +524,7 @@ try {
   const get = async (name, as) => { const r = await fetch(name); if (!r.ok) throw new Error(`${name}: ${r.status}`); return r[as](); };
   const [wasm, card, text] = await Promise.all([get('ofp.wasm', 'arrayBuffer'), get('card.hex', 'text'), get('example.ofp.toml', 'text')]);
   ofp = await load(wasm);
-  start = { text: text.replaceAll('\r', ''), base: { name: 'the example card', card: Uint8Array.from(card.replace(/^#.*$/gm, '').match(/[0-9A-F]{2}/gi), h => parseInt(h, 16)) } };
+  start = { text, base: { name: 'the example card', card: Uint8Array.from(card.replace(/^#.*$/gm, '').match(/[0-9A-F]{2}/gi), h => parseInt(h, 16)) } };
   base = start.base;
   layRows();
   openLink(true);
