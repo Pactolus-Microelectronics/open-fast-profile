@@ -1,0 +1,10 @@
+ofp = "0.1"
+
+[[profile]]
+name = "ONE"
+tck_ps = 312
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
