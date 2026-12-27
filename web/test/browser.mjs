@@ -686,6 +686,44 @@ const cases = {
     assert.equal(await asked(page), true, 'also while the edit is out of sight');
   },
 
+  async 'every file of the suite works on the page'(open) {
+    const folder = name => readdirSync(join(root, 'suite', name)).filter(f => f.endsWith('.toml')).map(f => [f, readFileSync(join(root, 'suite', name, f))]);
+    /** The bytes that the suite expects, first on card A and then on card B. */
+    const expected = f => readFileSync(join(root, 'suite/write', f.replace('.ofp.toml', '.hex')), 'utf8').split(/^#.*$/m).map(b => b.replace(/\s/g, '')).filter(Boolean);
+    const page = await open(), show = async t => { await page.evaluate(h => { document.getElementById('status').textContent = ''; location.hash = h; }, toHash(t)); await page.waitForFunction(() => document.getElementById('status').textContent); };
+    for (const [n, card] of ['a', 'b'].entries()) {
+      if (n) await choose(page, file('card-b.bin', hexCard('suite/card-b.hex')));
+      for (const [f, raw] of folder('write')) {
+        await show(raw.toString());
+        assert.equal((await bytes(page)).toString('hex').toUpperCase(), expected(f)[n].toUpperCase(), `${f} on card ${card}`);
+        assert.match(await page.textContent('#facts'), /V/, f);
+        if (n) continue;
+        assert.deepEqual((await download(page, '#savefile')).body, raw, `${f}: Save file gives back the same bytes`);
+        // The cursor goes through every line, and the panel always has a true form.
+        const odd = await page.evaluate(async () => {
+          const a = document.getElementById('file'), out = [];
+          for (let at = 0, line = 1; at >= 0 && at <= a.value.length; line++) {
+            a.focus(); a.setSelectionRange(at, at); document.dispatchEvent(new Event('selectionchange'));
+            await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame);
+            const big = document.getElementById('big').textContent, words = document.getElementById('words').textContent;
+            if (big !== `Line ${line}` || !words.trim() || /undefined|NaN|null|\[object/.test(words)) out.push([line, big, words]);
+            const next = a.value.indexOf('\n', at); if (next < 0) break; at = next + 1;
+          }
+          return out;
+        });
+        assert.deepEqual(odd, [], f);
+      }
+    }
+    for (const [f, raw] of folder('refuse')) {
+      const t = raw.toString(), utf8 = Buffer.from(t).equals(raw);
+      if (utf8 && t) await show(t); else await choose(page, file(f, raw));
+      if (!utf8 || !t) { assert.ok(await status(page), `${f} gets a sentence`); continue; }
+      assert.match(await page.textContent('#facts'), /No bytes yet/, f);
+      assert.equal(await page.locator('.ln.bad, .ln.wrong').count(), 1, `${f}: one line is marked`);
+      assert.ok(await page.isDisabled('#savecard'), f);
+    }
+  },
+
   async 'the file of a link is never lost'(open) {
     const linked = example.replace('cl = 38', 'cl = 40'), A = toHash(linked), other = hexCard('suite/card-b.hex'), mine = python(example, other), go = (page, h) => page.evaluate(x => { location.hash = x; }, h);
     const has = (page, t) => page.waitForFunction(x => document.getElementById('file').value === x, t).catch(async () => assert.equal(await text(page), t));

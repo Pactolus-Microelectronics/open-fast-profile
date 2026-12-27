@@ -25,7 +25,7 @@ jobs:
       - run: rustup target add wasm32-unknown-unknown
       - run: bash web/build.sh
       # The page may only go out if its WebAssembly passes the whole suite.
-      - run: python suite/run.py -- node web/test/ofp.mjs
+      - run: python3 suite/run.py -- node web/test/ofp.mjs
       - run: node web/test/map.mjs
       - run: node web/test/words.mjs
       # The browser test needs a package from npm. This job makes the public page, so
