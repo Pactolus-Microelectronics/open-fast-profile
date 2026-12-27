@@ -95,7 +95,7 @@ python tools/difftest.py -- python ofp.py -- rust/target/release/ofp
 ```
 
 Both runs of the suite must end with `251 of 251 cases passed`, or more if you added some. The last line
-compares both tools on random files and cards. For other ones, write `--seed 7` before the
+compares both tools on random files and cards. For other files and cards, write `--seed 7` before the
 first `--`.
 
 - For the C version, see [`c/README.md`](c/README.md).

@@ -124,7 +124,7 @@ jobs:
       - run: python suite/run.py -- python ofp.py
       - run: python suite/run.py -- rust/target/release/ofp
 
-  c: # does nothing until c/ is there
+  c:
     strategy:
       fail-fast: false
       matrix:
@@ -155,7 +155,7 @@ jobs:
           (cd rust && cargo build --locked --release)
           python tools/difftest.py --seed "$SEED" --files 2000 --cards 500 -- python ofp.py -- rust/target/release/ofp -- c/ofp
 
-  web: # does nothing until web/ is there. pages.yml publishes the page, this job only tests it
+  web: # the page in the browser. Does nothing until web/ is there
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
