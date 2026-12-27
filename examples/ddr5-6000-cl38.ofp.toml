@@ -1,4 +1,4 @@
-# From the box of a TEAMGROUP T-Force DDR5-6000 kit.
+# TEAMGROUP T-Create Expert DDR5-6000 kit
 ofp = "0.1"
 
 [[profile]]
@@ -19,6 +19,9 @@ trp = 40
 tras = 84
 vdd_mv = 1200
 
+# CTCED532G6000HC38ADC01. The maker prints the numbers of the first profile only. Those of the second
+# one come from a public dump. Written on that dump, this file gives every byte that the factory wrote.
 [evidence]
-kind = "label"
-source = "TEAMGROUP T-Force UD5-6000"
+kind = "card"
+source = "https://github.com/ubihazard/ddr5-spd-recovery"
+note = "The maker's data sheet has the numbers of the first profile too"

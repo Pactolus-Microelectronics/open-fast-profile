@@ -1,0 +1,21 @@
+# KLEVV BOLT V KD5AGUA80-72B340H: DDR5-7200 CL34-44-44-84, 1.4 V
+# https://www.klevv.com/ken/products_details/memory/Klevv_BoltV
+# We opened this page on 27 December 2026. These are the maker's numbers, not a promise that they
+# run on your computer. We have no dump of this product, so its real card can hold other bytes.
+# The name of the profile is invented. What isn't here comes from the card that you write on.
+ofp = "0.1"
+
+[[profile]]
+name = "EXAMPLE-7200-34"
+speed = 7200
+cl = 34
+trcd = 44
+trp = 44
+tras = 84
+vdd_mv = 1400
+
+[evidence]
+kind = "report"
+date = "2026-12-27"
+source = "https://www.klevv.com/ken/products_details/memory/Klevv_BoltV"
+note = "The maker's product page. We have not seen the box."

@@ -1,0 +1,16 @@
+name: A bug
+description: A tool in this repository does something other than SPEC.md says
+title: "Bug: "
+body:
+  - type: textarea
+    id: happened
+    attributes:
+      label: What did you run, and what did you see?
+      description: The command, the message, and what you expected. Name the tool, its version or commit, and your system.
+    validations:
+      required: true
+  - type: textarea
+    id: files
+    attributes:
+      label: The file and the card
+      description: Paste the OFP file. If the card is from a real stick, first make a clean copy, as CONTRIBUTING.md shows. GitHub takes a card only inside a zip file.
