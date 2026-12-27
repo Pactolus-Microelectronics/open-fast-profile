@@ -9,7 +9,7 @@ const and = list => list.length < 2 ? list.join('') : list.slice(0, -1).join(', 
 const capital = s => s && s[0].toUpperCase() + s.slice(1);
 
 /** Names of the origins, in the order of ORIGINS in ofp.js. */
-export const ORIGIN_NAMES = ['Not used', 'From the file', 'From the card', 'A rule', 'Fixed marker', 'Unexplained', 'Checksum'];
+export const ORIGIN_NAMES = ['Unused', 'From the file', 'From the card', 'A rule', 'Marker', 'Unexplained', 'Checksum'];
 
 /** The number in a field, as the card stores it. */
 export function stored(card, f) {
@@ -61,7 +61,7 @@ export function aboutByte(byte, { index, card, origins }) {
   switch (f.kind) {
     case 'empty': return { ...out, value: 'not used', text: 'The specification leaves this byte empty. It is always 0.' };
     case 'letters': return { ...out, value: f.format === 'xmp' ? '0C 4A 30' : `EXPO, letter “${'EXPO'[at]}”`, text: f.format === 'xmp' ? 'These three bytes say that XMP 3.0 starts here.' : 'These four letters say that EXPO starts here.' };
-    case 'unconfirmed': return { ...out, value: 'unexplained', text: 'Nobody has confirmed what this byte means. The specification writes 01 03 12 here, and says that other values exist.' };
+    case 'unconfirmed': return { ...out, value: 'unexplained', text: 'Nobody has explained this byte in public. The specification writes 01 03 12 here, and says that other values exist.' };
     case 'checksum': return { ...out, value: 'checksum', text: `CRC-16 of bytes ${f.block.at} to ${f.at - 1}, low byte first. It is calculated last, so any change in this block changes it too.` };
     case 'profiles': return { ...out, value: 'which profiles', text: `Says that this format holds profile ${and([0, 1].filter(n => index.written(n, f.format)).map(n => n + 1))}.` };
     case 'fineflags': {

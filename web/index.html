@@ -6,7 +6,7 @@
      server, and with trusted types the browser itself refuses to turn text into HTML. -->
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; font-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; require-trusted-types-for 'script'; trusted-types 'none'">
 <meta name="referrer" content="no-referrer">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Open Fast Profile playground</title>
 <meta name="description" content="One small text file for the fast settings of a DDR5 memory stick. Change a number, and see the bytes of Intel XMP 3.0 and AMD EXPO change with it.">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -31,9 +31,9 @@
       </div>
     </div>
     <div id="tools">
+      <button type="button" id="link">Copy link</button>
       <button type="button" id="open">Open</button>
       <button type="button" id="savefile">Save file</button>
-      <button type="button" id="link">Copy link</button>
       <button type="button" id="example">Example</button>
       <input type="file" id="pick" hidden aria-label="A card of 1,024 bytes, or an OFP file">
       <div id="said"><p id="status" role="status"></p><button type="button" id="undo" hidden>Undo</button><input id="address" readonly hidden aria-label="Link to this file"></div>
@@ -65,7 +65,7 @@
 <footer>
   <section>
     <h2>What you see</h2>
-    <p>A DDR5 memory stick can hold faster settings than the basic standard. It stores them twice: 192 bytes for Intel XMP and 128 bytes for AMD EXPO. On the left are the settings as plain text. On the right are the bytes that a motherboard reads.</p>
+    <p>A DDR5 memory stick can hold faster settings than the basic standard. It stores them twice: 192 bytes for Intel XMP and 128 bytes for AMD EXPO. The white part shows the settings as text. The green part shows the bytes that a motherboard reads.</p>
   </section>
   <section>
     <h2>Before you use a card</h2>

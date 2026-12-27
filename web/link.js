@@ -7,6 +7,9 @@
 
 /** The most bytes that a file in a link may have. Real files have 200 to 3,000. */
 export const LINK_BYTES = 16_384;
+/** The most lines that the page draws. A text field with many thousand lines can stop a browser for seconds. */
+export const TEXT_LINES = 2_000;
+export const lineCount = text => { let n = 1; for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) n++; return n; };
 const LONGEST = '#ofp1.'.length + 8 + 1 + Math.ceil(LINK_BYTES * 4 / 3);
 
 function crc32(bytes) {
@@ -21,7 +24,7 @@ function crc32(bytes) {
 /** The part of the address from # on, or null if the file is too long for a link. */
 export function toHash(text) {
   const bytes = new TextEncoder().encode(text);
-  if (bytes.length > LINK_BYTES) return null;
+  if (bytes.length > LINK_BYTES || lineCount(text) > TEXT_LINES) return null;
   let raw = '';
   for (const b of bytes) raw += String.fromCharCode(b);
   return `#ofp1.${crc32(bytes)}.${btoa(raw).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '')}`;
@@ -39,7 +42,8 @@ export function fromHash(hash) {
   try {
     const bytes = Uint8Array.from(atob(body.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
     if (crc32(bytes) !== sum) return damaged;
-    return { text: new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) };
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    return lineCount(text) > TEXT_LINES ? { problem: 'This link holds more than 2,000 lines, so it is no OFP file, and the page didn\'t open it.' } : { text };
   } catch {
     return damaged;
   }

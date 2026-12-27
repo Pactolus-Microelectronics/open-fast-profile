@@ -9,10 +9,10 @@
 import { load } from './ofp.js';
 import { AREA, FIELD_AT, Index, KEYS, step } from './fields.js';
 import { aboutByte, aboutLine, ORIGIN_NAMES, whyNot, whyNotCard } from './explain.js';
-import { fromHash, LINK_BYTES, toHash } from './link.js';
+import { fromHash, lineCount, LINK_BYTES, TEXT_LINES, toHash } from './link.js';
 import { drawNet, drawSilk } from './traces.js';
 
-const TEXT_BYTES = 65_536, TEXT_LINES = 2_000;
+const TEXT_BYTES = 65_536;
 const $ = id => document.getElementById(id);
 const area = $('file'), mirror = $('mirror');
 const still = matchMedia('(prefers-reduced-motion: reduce)');
@@ -69,7 +69,7 @@ function layRows() {
   if (focused?.classList.contains('cell')) focused.focus();
 }
 /** Next to each other in a row, in the same field, of the same origin: one pad. */
-const joined = (a, b) => a && b && FIELD_AT[a.dataset.at - AREA] === FIELD_AT[b.dataset.at - AREA] && a.dataset.o === b.dataset.o && FIELD_AT[a.dataset.at - AREA].len > 1;
+const joined = (a, b) => !!a && !!b && FIELD_AT[a.dataset.at - AREA] === FIELD_AT[b.dataset.at - AREA] && a.dataset.o === b.dataset.o && FIELD_AT[a.dataset.at - AREA].len > 1;
 
 function paintBytes(flash) {
   const changed = [];
@@ -131,8 +131,8 @@ function caretLine() {
 
 /** The text or the card has changed: ask the module again, and draw everything. */
 function update(flash = false) {
-  const text = area.value, bytes = encode(text), lines = text.split('\n');
-  const long = bytes.length > TEXT_BYTES || lines.length > TEXT_LINES;
+  const text = area.value, bytes = encode(text);
+  const long = bytes.length > TEXT_BYTES || lineCount(text) > TEXT_LINES;
   $('page').classList.toggle('plain', long);
   if (long) {
     mirror.replaceChildren();
@@ -143,7 +143,7 @@ function update(flash = false) {
     now = new Index(text);
     wrong = answer.ok ? null : { line: answer.line, message: whyNot(answer, text, now) };
     if (answer.ok) good = { text, index: now, card: answer.card, origins: answer.origins };
-    paintFile(lines);
+    paintFile(text.split('\n'));
   }
   const changed = paintBytes(flash);
   paintState();
@@ -232,7 +232,7 @@ function readout(bytes) {
     if (fields.length > 5) more.append(`It reaches ${[count('xmp') && plural(count('xmp'), 'place') + ' in XMP', count('expo') && plural(count('expo'), 'place') + ' in EXPO'].filter(Boolean).join(' and ')}. The checksums follow.`);
     else for (const f of fields) {
       const mine = bytes.filter(b => FIELD_AT[b - AREA] === f);
-      more.append(go(`${f.block.format} ${mine.length > 1 ? `${mine[0]} to ${mine.at(-1)}` : mine[0]}: ${mine.slice(0, 4).map(b => hex(good.card[b])).join(' ')}${mine.length > 4 ? ' …' : ''}`, () => toByte(mine[0])));
+      more.append(go(`${f.block.format} ${mine.length > 1 ? `${mine[0]}–${mine.at(-1)}` : mine[0]}: ${mine.slice(0, 4).map(b => hex(good.card[b])).join(' ')}${mine.length > 4 ? ' …' : ''}`, () => toByte(mine[0])));
     }
     const said = aboutLine(sel.line, now, lineText(sel.line));
     if (!fields.length && now.lines[sel.line]?.key in KEYS) more.append('It changes no byte in this file, because something more exact wins.');
@@ -246,10 +246,15 @@ function toByte(byte) {
   cells[byte - AREA].focus();
   cells[byte - AREA].scrollIntoView({ block: 'nearest' });
 }
+/** Puts the cursor on the value of a line, and marks the value if it is meant to be replaced. */
+function putCursor(line, mark) {
+  const lines = area.value.split('\n'), raw = lines[line - 1] ?? '', from = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0);
+  const end = from + raw.replace(/\s*(#.*)?$/, '').length, eq = raw.indexOf('=');
+  area.setSelectionRange(mark && eq >= 0 ? Math.min(end, from + eq + 2) : end, end);
+}
 function toLine(line) {
-  const lines = area.value.split('\n'), from = lines.slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0), eq = lines[line - 1].indexOf('=');
   area.focus();
-  area.setSelectionRange(from + (eq < 0 ? 0 : eq + 2), from + lines[line - 1].replace(/\s*(#.*)?$/, '').length);
+  putCursor(line, true);
   select({ line });
   mirror.children[line - 1]?.scrollIntoView({ block: 'nearest' });
 }
@@ -299,6 +304,7 @@ function draw(pulse = false) {
   draw.pulse ||= pulse;
   waiting ||= requestAnimationFrame(() => {
     waiting = 0;
+    if (!rows.length) return; // the fonts can be ready before the board is
     const view = { main: $('main'), board: $('board'), sheet: $('sheet'), nudge: $('nudge'), mirror, cells, rows };
     drawSilk($('silk'), view);
     drawNet($('net'), view, draw.pulse ? trace : { ...trace, changed: new Set() }, still.matches);
@@ -314,8 +320,15 @@ document.fonts.ready.then(() => { placeNote(); draw(); });
 for (const c of cells) c.addEventListener('focus', () => {
   const at = +c.dataset.at, first = at < 832 ? 0 : 192;
   for (const other of cells.slice(first, first ? 320 : 192)) other.tabIndex = other === c ? 0 : -1;
-  if (sel.byte !== at) select({ byte: at });
+  if (sel.byte !== at) { select({ byte: at }); if (!wrong) reveal(good?.index.linesOf(at)[0]); }
 });
+/** In a long file, the line of a chosen byte may be out of sight. The paper then moves, and nothing else. */
+function reveal(line) {
+  const el = mirror.children[line - 1], sheet = $('sheet');
+  if (!el || sheet.scrollHeight <= sheet.clientHeight) return;
+  const top = el.offsetTop - sheet.scrollTop;
+  if (top < 0 || top + el.offsetHeight > sheet.clientHeight) sheet.scrollTop = el.offsetTop - sheet.clientHeight / 2;
+}
 $('grids').addEventListener('keydown', e => {
   const c = e.target.closest?.('.cell');
   if (!c || e.altKey || e.metaKey) return;
@@ -367,13 +380,14 @@ function show({ text, base: other = base, good: last = null }) {
   base = other;
   good = last;
   area.value = text;
-  area.setSelectionRange(0, 0);
   $('sheet').scrollTop = 0;
   sel = { line: 1 };
   update();
-  const first = now.profiles[0]?.both;
-  if (!wrong && first) select({ line: (first.cl ?? { line: 1 }).line });
-  else if (wrong?.line) select({ line: wrong.line });
+  // The page points at the number that people know best, or at the mistake. The cursor
+  // stands there too, so the - and + buttons are the next stop of the Tab key.
+  const line = wrong ? wrong.line || 1 : now.profiles[0]?.both.cl?.line ?? 1;
+  putCursor(line, false);
+  select({ line });
 }
 function save(name, content, type) {
   const url = URL.createObjectURL(new Blob([content], { type })), a = make('a');
@@ -421,6 +435,7 @@ async function open(file) {
   try { text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); } catch { /* not a text */ }
   // A card always holds control characters, a text never does. So a text of 1,024 bytes stays a text.
   if (text !== null && !/[\0-\x08\x0B\x0C\x0E-\x1F]/.test(text)) {
+    if (lineCount(text) > TEXT_LINES) return say(`${name} has more than 2,000 lines, so it is no OFP file.`, { bad: true });
     if (text.startsWith('\uFEFF')) return say(`${name} starts with a byte order mark. Save it as plain UTF-8, then open it again.`, { bad: true });
     show({ text });
     return say(`Opened ${name}.`, { undo });

@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "The browser test of the playground. It uses Edge or Chrome from this computer.",
+  "type": "module",
+  "scripts": { "test": "node browser.mjs" },
+  "devDependencies": { "playwright-core": "1.66.1" }
+}
