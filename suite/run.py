@@ -12,6 +12,7 @@ and with another code when it refuses:
 
 A card is a raw binary file of 1,024 bytes.
 """
+import os
 import pathlib
 import subprocess
 import sys
@@ -31,10 +32,15 @@ def load(path):
     return [bytes.fromhex(b) for b in blocks if b.strip()]
 
 
+def program(tool):
+    """Windows can't start a relative path with forward slashes, so we give it the full path."""
+    return [os.path.abspath(tool[0]) if os.path.dirname(tool[0]) else tool[0], *tool[1:]]
+
+
 def main():
     if "--" not in sys.argv or sys.argv[-1] == "--":
         sys.exit(__doc__)
-    tool = sys.argv[sys.argv.index("--") + 1:]
+    tool = program(sys.argv[sys.argv.index("--") + 1:])
     cards = [load(HERE / f"card-{c}.hex")[0] for c in "ab"]
     failed, total = [], 0
     with tempfile.TemporaryDirectory() as folder:
@@ -42,7 +48,7 @@ def main():
 
         def run(*args):
             out.unlink(missing_ok=True)
-            done = subprocess.run([*tool, *map(str, args)], capture_output=True, text=True, timeout=60)
+            done = subprocess.run([*tool, *map(str, args)], capture_output=True, timeout=60)
             return done.returncode == 0 and out.exists()
 
         def case(name, ok):

@@ -17,7 +17,7 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "suite"))
-from run import load  # noqa: E402
+from run import load, program  # noqa: E402
 
 BLOCKS = ((640, 702), (704, 766), (768, 830), (832, 958))
 NOISE = ["", "0", "9", '"', "#", "[", "]", "=", " ", "_", "-", "\t", ".", "x", "A", ","]
@@ -73,8 +73,9 @@ def main():
     options.add_argument("--cards", type=int, default=500)
     options.add_argument("--seed", type=int, default=1)
     o = options.parse_args(sys.argv[1:split[0]])
-    if len(tools) < 2:
+    if len(tools) < 2 or not all(tools):
         options.error("give at least two tools, each after its own --")
+    tools = [program(t) for t in tools]
     rnd, count, bad = random.Random(o.seed), {"written": 0, "read": 0, "refused": 0}, 0
     suite = ROOT / "suite"
     bases = [load(suite / f"card-{c}.hex")[0] for c in "ab"]
