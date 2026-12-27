@@ -3,7 +3,8 @@
      bash web/build.sh
      npm ci --prefix web
      node web/test/browser.mjs            all of it
-     node web/test/browser.mjs link       only the cases with "link" in their name
+     node web/test/browser.mjs "link|own" only the cases with "link" or "own" in their name
+     JOBS=2 node web/test/browser.mjs     two windows at a time and not four, for a busy computer
 
    It uses Edge or Chrome from this computer. ofp.py, the other implementation, says
    which bytes are right, so the page is never compared with itself. */
@@ -33,10 +34,11 @@ const windows = (problems, contexts) => async (hash = '', options = {}) => {
   const context = await edge.newContext({ viewport: { width: 1440, height: 810 }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'], ...options });
   contexts.push(context);
   const page = await context.newPage();
+  page.setDefaultTimeout(15_000);
   page.on('request', r => requests.push(r.url()));
   page.on('pageerror', e => problems.push(e.message));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
-  page.on('dialog', d => { problems.push(`a dialog: ${d.message()}`); d.dismiss(); });
+  page.on('dialog', d => { problems.push(`a dialog: ${d.type()} ${d.message()}`); d.dismiss(); });
   await page.goto(site.page + hash);
   await page.waitForSelector('html.ready');
   return page;
@@ -234,6 +236,9 @@ const cases = {
     await slow(toHash('a'.repeat(16_384)), async p => assert.match(await p.textContent('#note'), /needs a key|must start/));
     await slow(toHash('ofp = "0.1"\n' + '[['.repeat(8_000)), async p => assert.match(await p.textContent('#note'), /table/));
     await slow(toHash('ofp = "0.1"\n[[profile]]\n' + 'cl = 38\n'.repeat(1_900)), async p => assert.match(await p.textContent('#note'), /already there/));
+    // Characters that end a line for a regular expression, but not for a file. Then many spaces before a letter.
+    for (const end of ['\u2028', '\u2029', '\r']) for (const n of [300, 5_000]) await slow(toHash(' '.repeat(n) + '#' + end), async p => assert.equal(await p.locator('.ln').count(), 1));
+    await slow(toHash(' '.repeat(16_000) + 'a'), async p => assert.match(await p.textContent('#note'), /must start/));
     assert.equal(toHash('a'.repeat(16_385)), null, 'the page makes no link that it wouldn\'t open');
   },
 
@@ -270,7 +275,7 @@ const cases = {
     const page = await open(), before = await bytes(page), broken = python(example), base = Buffer.from(cardA), old = Buffer.from(cardA);
     broken[720] ^= 1; base[40] ^= 1; old[2] = 0x0C;
     const tries = [['short.bin', cardA.subarray(0, 1023), /exactly 1,024 bytes. This file has 1,023/], ['long.bin', Buffer.concat([cardA, Buffer.from([0])]), /This file has 1,025/], ['broken.bin', broken, /checksum of XMP profile 1 doesn't fit/],
-      ['base.bin', base, /public half/], ['ddr4.bin', old, /isn't the card of a DDR5 module/], ['photo.bin', Buffer.alloc(70_000), /too large/], ['bom.toml', '\uFEFF' + example, /byte order mark/]];
+      ['base.bin', base, /public part/], ['ddr4.bin', old, /isn't the card of a DDR5 module/], ['photo.bin', Buffer.alloc(70_000), /too large/], ['bom.toml', '\uFEFF' + example, /byte order mark/]];
     for (const [name, body, words] of tries) {
       await choose(page, file(name, body));
       assert.match(await status(page), words, name);
@@ -328,7 +333,14 @@ const cases = {
     assert.equal(await page.locator('[role=grid]').count(), 2);
     assert.equal(await page.locator('[role=row]').count(), 22);
     assert.equal(await page.locator('[role=row] > [role=gridcell]').count(), 320);
-    assert.equal(await page.getAttribute('.cell[data-at="719"]', 'aria-label'), 'Byte 719, 6E, trcd_ps, From the file');
+    const label = at => page.getAttribute(`.cell[data-at="${at}"]`, 'aria-label');
+    assert.equal(await label(719), 'Byte 719, 6E, trcd_ps, 12,654 ps = 12.654 ns, From the file');
+    assert.equal(await label(705), 'Byte 705, 25, vdd_mv, 1,250 mV = 1.25 V, From the file');
+    assert.equal(await page.getAttribute('#readout', 'role'), 'region');
+    await page.focus('.cell[data-at="850"]');
+    await page.waitForFunction(() => /38 ticks × 333 ps/.test(document.getElementById('told').textContent));
+    await page.fill('#file', example.replace('cl = 38', 'cl = 37'));
+    assert.match(await label(719), /, old$/);
     assert.equal(await page.getByRole('textbox', { name: 'OFP file' }).count(), 1);
     assert.equal(await page.getByRole('button', { name: 'cl higher' }).count(), 1);
     for (const b of await page.getByRole('button').all()) assert.ok((await b.getAttribute('aria-label')) || (await b.textContent()).trim());
@@ -373,6 +385,347 @@ const cases = {
     assert.equal(new Set(looks).size, 7, `each origin has its own look: ${looks.join(' | ')}`);
   },
 
+  /* ---- what a file can hide ---- */
+
+  async 'a voltage out of sight is still shown, and it comes from the bytes'(open) {
+    const hidden = 'ofp = "0.1"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100\n' + '\n'.repeat(300) + '[profile.xmp]\nvdd_mv = 0x5DC # 1100 mV\n[profile.expo]\nvdd_mv = 1500\n';
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1440, height: 810 }, { width: 1366, height: 657 }, { width: 1024, height: 768 }]) {
+      const page = await open(toHash(hidden), { viewport }), box = await page.locator('#facts').boundingBox(), panel = await page.locator('#readout').boundingBox();
+      assert.ok(box.y + box.height <= panel.y, `not under the panel at ${viewport.width} pixels`);
+      assert.ok(box.y >= 0 && box.y + box.height <= viewport.height && box.x >= 0 && box.x + box.width <= viewport.width, `on the first screen of ${viewport.width} pixels`);
+      assert.deepEqual(await page.locator('#facts li').allTextContents(), ['XMP 1: 6000 MT/s, CL 38, VDD 1.50 V, VDDQ 1.50 V', 'EXPO 1: 6000 MT/s, CL 38, VDD 1.50 V, VDDQ 1.50 V']);
+      assert.match(await page.textContent('#facts'), /standard DDR5: 1\.10 V/i);
+      assert.doesNotMatch(await page.textContent('#facts'), /safe|danger|limit/i);
+      assert.equal(await page.evaluate(() => document.querySelector('.cell[data-at="705"]').textContent + document.querySelector('.cell[data-at="842"]').textContent), '2A2A');
+      await page.context().close();
+    }
+    // The most lines: two profiles in both formats, and only the last voltages are high.
+    const second = hidden.replace('vdd_mv = 0x5DC # 1100 mV', 'vdd_mv = 1100').replace('[profile.expo]\nvdd_mv = 1500', '[[profile]]\nspeed = 12600\ncl = 40\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1500\nvpp_mv = 2100\nvmc_mv = 1500');
+    for (const viewport of [{ width: 390, height: 844 }, { width: 1366, height: 657 }]) {
+      const page = await open(toHash(second), { viewport }), [box, panel] = [await page.locator('#facts').boundingBox(), await page.locator('#readout').boundingBox()];
+      assert.ok(box.y + box.height <= Math.min(viewport.height, panel.y), `not under the panel at ${viewport.width} pixels`);
+      assert.deepEqual(await page.locator('#facts li').allTextContents(), ['XMP 1: 6000 MT/s, CL 38, VDD 1.10 V, VDDQ 1.10 V', 'XMP 2: 12600 MT/s, CL 40, VDD 1.50 V, VDDQ 1.50 V, VPP 2.10 V, VMC 1.50 V', 'EXPO 1: 6000 MT/s, CL 38, VDD 1.10 V, VDDQ 1.10 V', 'EXPO 2: 12600 MT/s, CL 40, VDD 1.50 V, VDDQ 1.50 V, VPP 2.10 V']);
+      await page.context().close();
+    }
+    const page = await open(toHash(hidden.replaceAll(/vdd_mv = (0x5DC|1500)/g, 'vdd_mv = 1100')));
+    assert.match(await page.textContent('#facts'), /VDD 1\.10 V/);
+    assert.doesNotMatch(await page.textContent('#facts'), /standard/i, 'nothing to compare with');
+    // Two other voltages can hide in the same way. They are named when a file raises them.
+    await page.fill('#file', example.replace('vdd_mv = 1250', 'vdd_mv = 1250\nvpp_mv = 2100\nvmc_mv = 1500'));
+    assert.match(await page.textContent('#facts'), /XMP 1: .*VPP 2\.10 V, VMC 1\.50 V/);
+    assert.match(await page.textContent('#facts'), /VPP 1\.80 V/, 'the pump voltage has another standard');
+    await page.fill('#file', example.replace('cl = 38', 'cl = 37'));
+    assert.match(await page.textContent('#facts'), /^Old bytes/, 'the line belongs to the old bytes, and says so');
+  },
+
+  async 'hidden characters are shown, and no line draws over another one'(open) {
+    const odd = ['\u202E', '\u2066', '\u200B', '\u00A0', '\u2028', '\u2029', '\x07', '\x85', '\uFEFF', '\uE000', '\u{E0041}'];
+    const t = example.replace('vdd_mv = 1250', `vdd_mv = 1250 # ${odd.map((c, i) => c + 'abcdefghijk'[i]).join('')} end`) + `# a${'\u0336\u0301\u0302\u0303'.repeat(40)}\ncl_list = [38]\n`;
+    const page = await open(toHash(t.replace('cl_list = [38]\n', '')));
+    const line = page.locator('.ln').nth(10);
+    assert.equal(await line.locator('.odd').count(), odd.length, 'each one is a box');
+    const [comment] = await line.locator('.comment').allTextContents();
+    assert.ok(comment.startsWith('# ') && comment.endsWith(' end'), 'a comment is painted as a comment up to its end');
+    assert.ok(await line.locator('.odd').evaluateAll(all => all.every(e => e.getBoundingClientRect().width > 4)), 'and no box is too narrow to see');
+    await cursor(page, 'vdd_mv = 1250');
+    await page.waitForFunction(() => /U\+202E/.test(document.getElementById('words').textContent));
+    assert.equal(await page.locator('.ln').last().evaluate(l => getComputedStyle(l).overflowY), 'clip');
+    await right(page, python(t.replace('cl_list = [38]\n', '')));
+  },
+
+  ...Object.fromEntries(Object.entries({
+    'a lone CR': example.replace('vdd_mv = 1250', 'vdd_mv = 1250 # note\rvdd_mv = 1500'),
+    'CR LF': example.replaceAll('\n', '\r\n'),
+    'one CR LF': example.replace('cl = 38\n', 'cl = 38\r\n'),
+    'CR CR LF': example.replaceAll('\n', '\r\n').replace('# ', '# \r\r\n# '),
+    'private characters': example + '# \uE000\uE001\uF8FF\u{F0000}\u{F0001}\n',
+  }).map(([name, t]) => [`exact bytes: a link with ${name}`, async open => {
+    const tool = () => { try { return python(t).subarray(640, 960).toString('hex'); } catch { return 'refused'; } };
+    const page = await open(toHash(t));
+    assert.equal(await page.locator('.ln').count(), t.split('\n').length, 'only LF starts a line');
+    assert.equal(await page.getAttribute('#file', 'aria-invalid') === 'true' ? 'refused' : (await bytes(page)).toString('hex'), tool(), 'the same answer as ofp.py');
+    assert.equal((await download(page, '#savefile')).body.toString(), t, 'Save file gives the same bytes');
+    await page.click('#link');
+    assert.equal(new URL(await page.inputValue('#address')).hash, toHash(t), 'Copy link too');
+    // An edit in one line leaves the others as they were.
+    await page.evaluate(() => { const a = document.getElementById('file'), at = a.value.indexOf('cl = 38') + 7; a.focus(); a.setSelectionRange(at, at); });
+    await page.keyboard.press('Backspace');
+    await page.keyboard.type('6');
+    assert.equal((await download(page, '#savefile')).body.toString(), t.replace('cl = 38', 'cl = 36'), 'also after an edit');
+  }])),
+
+  async 'exact bytes: a file from the computer'(open) {
+    const page = await open(), crlf = example.replaceAll('\n', '\r\n'), bell = example + '# \x07\x1B\r!\n';
+    await choose(page, file('windows.toml', crlf));
+    assert.equal((await download(page, '#savefile')).body.toString(), crlf);
+    // The page doesn't judge a control character in a comment. The tool does.
+    await choose(page, file('bell.toml', bell));
+    assert.match(await status(page), /Opened bell\.toml/);
+    assert.equal((await download(page, '#savefile')).body.toString(), bell);
+  },
+  async 'exact bytes: an empty file replaces nothing'(open) {
+    const page = await open();
+    await choose(page, file('empty.toml', ''));
+    assert.match(await status(page), /empty\.toml is empty/);
+    assert.equal(await text(page), example);
+  },
+  async 'exact bytes: copy and paste'(open) {
+    const page = await open();
+    for (const t of ['# x\u202Ey\u00A0z', '# x\ry']) {
+      await page.evaluate(x => navigator.clipboard.writeText(x), t);
+      await page.fill('#file', '');
+      await page.focus('#file');
+      await page.keyboard.press('ControlOrMeta+v');
+      assert.equal(await page.locator('.ln').count(), 1);
+      assert.ok(await page.locator('.odd').count() >= 1);
+      assert.equal((await download(page, '#savefile')).body.toString(), t);
+      await page.focus('#file');
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.press('ControlOrMeta+c');
+      assert.equal(await page.evaluate(() => navigator.clipboard.readText()), t);
+    }
+  },
+
+  /* ---- the reader's own work ---- */
+
+  async 'Save card waits for a card of your own'(open) {
+    const page = await open();
+    assert.ok(await page.isDisabled('#savecard'));
+    assert.match(await page.textContent('#why'), /example card.*your own/);
+    assert.equal(await page.getAttribute('#savecard', 'aria-describedby'), 'why');
+    const [button, why] = [await page.locator('#savecard').boundingBox(), await page.locator('#why').boundingBox()];
+    assert.ok(Math.abs(button.y - why.y) < 40, 'the sentence stands next to the button');
+    await choose(page, file('own.bin', hexCard('suite/card-b.hex')));
+    assert.ok(await page.isEnabled('#savecard'));
+    assert.ok(await page.isHidden('#why'));
+    // A file from a link lands on the reader's own card, so it can be saved.
+    await page.evaluate(h => { location.hash = h; }, toHash(example.replace('cl = 38', 'cl = 36')));
+    await page.waitForFunction(() => /cl = 36/.test(document.getElementById('file').value));
+    assert.deepEqual((await download(page, '#savecard')).body, python(example.replace('cl = 38', 'cl = 36'), hexCard('suite/card-b.hex')));
+    await page.click('#example');
+    assert.ok(await page.isDisabled('#savecard'), 'the example comes with its own card');
+  },
+
+  async 'the reader\'s own file is never lost'(open, problems) {
+    const A = toHash(example.replace('cl = 38', 'cl = 40')), B = toHash(example.replace('cl = 38', 'cl = 42'));
+    const own = example.replace('cl = 38', 'cl = 36'), go = (page, h) => page.evaluate(x => { location.hash = x; }, h);
+    const has = (page, t) => page.waitForFunction(x => document.getElementById('file').value === x, t).catch(async () => assert.equal(await text(page), t));
+    const edited = async () => { const page = await open(); await type(page, 'cl = 38', 1, '6'); return page; };
+    const linked = h => example.replace('cl = 38', h === A ? 'cl = 40' : 'cl = 42');
+
+    let page = await edited();
+    await go(page, A); await has(page, linked(A));
+    await page.goBack(); await has(page, own);
+    await page.goForward(); await has(page, linked(A));
+    await page.click('#undo'); await has(page, own);
+
+    page = await edited();
+    await go(page, A); await has(page, linked(A));
+    await go(page, B); await has(page, linked(B));
+    await page.click('#link');
+    await go(page, '#ofp1.damaged');
+    await page.waitForFunction(() => /damaged/.test(document.getElementById('status').textContent));
+    await page.click('#undo'); await has(page, own);
+
+    // Own file, link A, one key, link B: both own files are still there.
+    page = await edited();
+    await go(page, A); await has(page, linked(A));
+    await type(page, 'trp = 38', 1, '9');
+    await go(page, B); await has(page, linked(B));
+    await page.click('#undo'); await has(page, linked(A).replace('trp = 38', 'trp = 39'));
+    assert.ok(await page.isVisible('#foreign'), 'still a stranger\'s file, with one key');
+    await page.click('#undo'); await has(page, own);
+    assert.ok(await page.isHidden('#foreign'));
+
+    page = await edited();
+    await page.click('#example'); await has(page, example);
+    await type(page, 'trp = 38', 1, '9');
+    const second = example.replace('trp = 38', 'trp = 39');
+    await page.click('#undo'); await has(page, own);
+    await page.click('#undo'); await has(page, second);
+
+    // The browser asks before the page goes away, but only while there is something to lose.
+    const asked = async p => { await p.close({ runBeforeUnload: true }); await new Promise(done => setTimeout(done, 400)); return problems.splice(0, problems.length, ...problems.filter(x => !/beforeunload/.test(x))).some(x => /beforeunload/.test(x)); };
+    assert.equal(await asked(page), true, 'after an edit');
+    page = await edited();
+    await page.click('#savefile');
+    assert.equal(await asked(page), false, 'not after Save file');
+    page = await open();
+    await page.click('#more'); await page.click('#example');
+    assert.equal(await asked(page), true, 'also while the edit is out of sight');
+  },
+
+  async 'the address and the page always agree'(open) {
+    const A = toHash(example.replace('cl = 38', 'cl = 40')), hash = page => new URL(page.url()).hash;
+    let page = await open(A);
+    assert.equal(hash(page), A);
+    await page.click('#example');
+    assert.equal(hash(page), '');
+    await page.reload(); await page.waitForSelector('html.ready');
+    assert.equal(await text(page), example, 'a reload shows what was there');
+    page = await open(A);
+    await choose(page, file('mine.toml', example));
+    assert.equal(hash(page), '');
+    page = await open();
+    await page.evaluate(h => { location.hash = h; }, A);
+    await page.waitForFunction(() => /cl = 40/.test(document.getElementById('file').value));
+    await page.goBack();
+    await page.waitForFunction(() => /cl = 38/.test(document.getElementById('file').value));
+    assert.equal(await text(page), example, 'Back, without a file of your own, gives the example');
+    page = await open('#ofp1.damaged');
+    assert.equal(hash(page), '', 'a damaged link isn\'t what the page shows');
+  },
+
+  async 'the warning about a stranger\'s file stays until another file is there'(open) {
+    const page = await open(toHash(example)), warned = () => page.isVisible('#foreign');
+    assert.match(await page.textContent('#foreign'), /somebody else wrote/i);
+    await page.click('#more'); assert.ok(await warned(), 'after an edit');
+    await page.click('#savefile'); assert.ok(await warned(), 'after a save');
+    await page.click('#link'); assert.ok(await warned(), 'after Copy link');
+    await page.click('#example'); assert.ok(!await warned());
+    await page.click('#undo'); assert.ok(await warned(), 'it comes back with the file');
+    await choose(page, file('mine.toml', example)); assert.ok(!await warned());
+  },
+
+  /* ---- sentences ---- */
+
+  async 'sentence: where a stranger starts, and what isn\'t covered'(open) {
+    const page = await open(), footer = await page.textContent('footer');
+    assert.match(await page.textContent('header'), /Start: open a dump of your own stick, or change a number\./);
+    for (const limit of [/XMP profile 3/, /user profiles/, /EXPO 1\.2/, /RDIMM/, /CUDIMM/]) assert.match(footer, limit);
+    assert.ok(await page.locator('footer a[href$="SPEC.md#8-what-is-not-covered-yet"]').count());
+  },
+  async 'sentence: a stick may hold one format only'(open) {
+    assert.doesNotMatch(await (await open()).textContent('footer'), /twice/);
+  },
+  async 'sentence: ofp.py is another program, and the card has a public part'() {
+    const made = f => readFileSync(new URL(`../dist/${f}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(made('index.html'), /The same tool/);
+    for (const f of ['index.html', 'app.js', 'explain.js', 'fields.js']) assert.doesNotMatch(made(f), /public half/, f);
+  },
+  async 'sentence: no colour needs a browser from 2024'() {
+    assert.doesNotMatch(readFileSync(new URL('../dist/style.css', import.meta.url), 'utf8'), /light-dark\(/);
+  },
+  async 'sentence: a checksum proves nothing'(open) {
+    const page = await open();
+    await page.click('#legend [data-o="6"]');
+    assert.doesNotMatch(await page.textContent('#readout'), /prove/);
+  },
+  async 'sentence: an unused byte isn\'t always 0'(open) {
+    const page = await open();
+    await page.click('#legend [data-o="0"]');
+    assert.match(await page.textContent('#readout'), /cl_list/);
+    assert.doesNotMatch(await page.textContent('#readout'), /always 0/);
+    await page.fill('#file', example.replace('cl = 38', 'cl = 38\ncl_list = [98]\nboost = 7'));
+    const now = await bytes(page);
+    assert.ok(now[715 - 640] && now[763 - 640], 'a file can fill them');
+  },
+  async 'sentence: a file can change a marker'(open) {
+    const page = await open();
+    await page.click('#legend [data-o="4"]');
+    assert.doesNotMatch(await page.textContent('#readout'), /Fixed/);
+    assert.match(await page.textContent('#readout'), /revision/);
+  },
+  async 'sentence: a hidden character behind a number gets its name'(open) {
+    const page = await open();
+    for (const [c, name] of [['\u00A0', 'U+00A0'], ['\u200B', 'U+200B'], ['\u2028', 'U+2028'], ['\u202E', 'U+202E']]) {
+      await page.evaluate(h => { location.hash = h; }, toHash(example.replace('cl = 38', `cl = 38${c}`)));
+      await page.waitForFunction(n => document.getElementById('note').textContent.includes(n), name).catch(() => {});
+      assert.match(await page.textContent('#note'), /hidden character/);
+      assert.ok((await page.textContent('#note')).includes(name));
+      assert.ok(!(await page.textContent('body')).includes(c), 'and never stands raw on the page');
+    }
+  },
+  async 'sentence: why a line changes nothing'(open) {
+    const page = await open(), why = async (from, to, line) => {
+      await page.fill('#file', example.replace(from, to));
+      assert.equal(await page.getAttribute('#file', 'aria-invalid'), 'false', to);
+      await cursor(page, line);
+      await page.waitForFunction(l => document.querySelector('.ln.on')?.textContent.startsWith(l), line);
+      return page.textContent('#words');
+    };
+    const bad = [], is = async (want, ...rest) => { const said = await why(...rest); if (!want.test(said) || !/more exact/.test(want.source) && /more exact/.test(said)) bad.push(`${rest.at(-1)}: ${said}`); };
+    await is(/more exact/, 'tras = 78', 'tras = 78\ntaa_ps = 13000\ncl_list = [38]', 'cl = 38');
+    await is(/more exact/, 'vdd_mv = 1250', 'vdd_mv = 1250\ntrc_ps = 40000\n[profile.xmp]\nvdd_mv = 1300\n[profile.expo]\nvdd_mv = 1300', 'vdd_mv = 1250');
+    await is(/doesn't ask for XMP/, 'ofp = "0.1"', 'ofp = "0.1"\nformats = "expo"', 'name = ');
+    await is(/doesn't ask for XMP/, /^ofp = "0.1"([^]*)vdd_mv = 1250/, 'ofp = "0.1"\nformats = "expo"$1vdd_mv = 1250\nboost = 7', 'boost = 7');
+    await is(/skipped in EXPO/, 'vdd_mv = 1250', 'vdd_mv = 1250\n[profile.expo]\nskip = true\ntrp_ps = 9000\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100', 'trp_ps = 9000');
+    await is(/finer timings/, 'vdd_mv = 1250', 'vdd_mv = 1250\nfine = false\ntrtp_ps = 7000', 'trtp_ps = 7000');
+    await is(/\[\[unknown\]\]/, 'vdd_mv = 1250', 'vdd_mv = 1250\nboost = 7\n[[unknown]]\nat = 763\nbytes = [9]', 'boost = 7');
+    assert.deepEqual(bad, []);
+  },
+  async 'sentence: a card with unexplained bytes'(open) {
+    const page = await open();
+    await choose(page, file('own.bin', python(example)));
+    assert.doesNotMatch(await status(page), /every byte has/);
+    assert.match(await status(page), /3 of them are unexplained/);
+  },
+  async 'sentence: a healthy card with a third XMP profile isn\'t damaged'(open) {
+    const page = await open(), third = python('ofp = "0.1"\nformats = "xmp"\n' + example.replace('ofp = "0.1"\n', ''));
+    const seal = (from, to) => { let c = 0; for (const b of third.subarray(from, to)) { c ^= b << 8; for (let i = 0; i < 8; i++) c = (c & 0x8000 ? c << 1 ^ 0x1021 : c << 1) & 0xFFFF; } third.writeUInt16LE(c, to); };
+    third.copyWithin(832, 704, 768); third[643] |= 4; seal(640, 702); seal(832, 894);
+    await choose(page, file('three.bin', third));
+    assert.match(await status(page), /XMP profile 3.*This version of OFP can't describe/);
+    assert.doesNotMatch(await status(page), /damaged/);
+    third[850] ^= 1; // the same card with one wrong bit really is damaged
+    await choose(page, file('three.bin', third));
+    assert.match(await status(page), /damaged/);
+  },
+
+  /* ---- for everybody ---- */
+
+  async 'the panel never hides what has the focus'(open) {
+    for (const viewport of [{ width: 390, height: 844 }, { width: 320, height: 640 }, { width: 683, height: 384 }, { width: 1366, height: 657 }]) {
+      const page = await open('', { viewport });
+      // Every byte, with the arrow keys, forwards and backwards.
+      const hidden = await page.evaluate(() => {
+        const out = new Set(), panel = document.getElementById('readout');
+        for (const first of [640, 832]) for (const key of ['ArrowRight', 'ArrowLeft']) {
+          document.querySelector(`.cell[data-at="${key === 'ArrowRight' ? first : first === 640 ? 831 : 959}"]`).focus();
+          for (let i = 0; i < 192; i++) {
+            document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+            const c = document.activeElement.getBoundingClientRect(), p = panel.getBoundingClientRect();
+            if (c.bottom > p.top + 1 || c.top < -1) out.add(document.activeElement.dataset.at);
+          }
+        }
+        return [...out];
+      });
+      assert.deepEqual(hidden, [], `${viewport.width} pixels`);
+      // Everything else, with the Tab key.
+      await page.evaluate(() => { document.activeElement.blur(); scrollTo(0, 0); });
+      for (let i = 0; i < 28; i++) {
+        await page.keyboard.press('Tab');
+        const covered = await page.evaluate(() => {
+          const e = document.activeElement, panel = document.getElementById('readout'), a = e.getBoundingClientRect(), p = panel.getBoundingClientRect();
+          if (e === document.body || e.id === 'file' || panel.contains(e)) return '';
+          return a.bottom > p.top + 1 && a.top < p.bottom - 1 && a.right > p.left && a.left < p.right ? e.id || e.textContent : '';
+        });
+        assert.equal(covered, '', `${viewport.width} pixels, Tab ${i + 1}`);
+      }
+      await page.context().close();
+    }
+  },
+
+  async 'a chosen origin leaves the other bytes readable'(open) {
+    for (const colorScheme of ['light', 'dark']) {
+      const page = await open('', { colorScheme });
+      await page.click('#legend [data-o="6"]');
+      const worst = await page.evaluate(() => {
+        const rgba = s => { const v = s.match(/[\d.]+/g).map(Number); return [v[0], v[1], v[2], v[3] ?? 1]; };
+        const over = (top, under, a = top[3]) => [0, 1, 2].map(i => top[i] * a + under[i] * (1 - a));
+        const light = c => { const [r, g, b] = c.map(x => (x /= 255) <= .03928 ? x / 12.92 : ((x + .055) / 1.055) ** 2.4); return .2126 * r + .7152 * g + .0722 * b; };
+        const ratio = (a, b) => { const [x, y] = [light(a), light(b)].sort((p, q) => q - p); return (x + .05) / (y + .05); };
+        const board = rgba(getComputedStyle(document.getElementById('board')).backgroundColor);
+        return [...document.querySelectorAll('#grids .cell:not(.lit)')].map(c => {
+          const s = getComputedStyle(c), pad = getComputedStyle(c, '::before'), cell = +s.opacity, back = rgba(pad.backgroundColor);
+          const under = over(back, board, back[3] * pad.opacity * cell), ink = over(rgba(s.color), over(back, board, back[3] * pad.opacity), rgba(s.color)[3]);
+          return [ratio(over([...ink, 1], board, cell), under), c.dataset.at];
+        }).sort((a, b) => a[0] - b[0])[0];
+      });
+      assert.ok(worst[0] >= 4.5, `${colorScheme}: byte ${worst[1]} has a contrast of ${worst[0].toFixed(2)}`);
+    }
+  },
+
   async 'no motion for people who don\'t want it'(open) {
     const page = await open('', { reducedMotion: 'reduce' });
     await page.click('#more');
@@ -380,9 +733,9 @@ const cases = {
   },
 };
 
-const start = Date.now(), only = process.argv[2] ?? '', chosen = Object.entries(cases).filter(([n]) => n.includes(only));
-// Four cases at a time. The one that measures time runs alone after them, so it measures the page and not the others.
-const timed = ([n]) => n.includes('never freezes'), waiting = chosen.filter(c => !timed(c));
+const start = Date.now(), only = RegExp(process.argv[2] ?? ''), chosen = Object.entries(cases).filter(([n]) => only.test(n));
+// Four cases at a time. Two run alone after them: one measures time, and one needs the clipboard for itself.
+const alone = ([n]) => /never freezes|copy and paste/.test(n), waiting = chosen.filter(c => !alone(c));
 let failed = 0, done = 0;
 async function worker() {
   for (let next; (next = waiting.shift());) {
@@ -399,8 +752,8 @@ async function worker() {
     await Promise.all(contexts.map(c => c.close()));
   }
 }
-await Promise.all([worker(), worker(), worker(), worker()]);
-waiting.push(...chosen.filter(timed));
+await Promise.all(Array.from({ length: Number(process.env.JOBS ?? 4) }, worker));
+waiting.push(...chosen.filter(alone));
 await worker();
 // Every request of every window above: only our own files, and never a part of the address behind #.
 const foreign = requests.filter(r => !r.startsWith(site.page) && !r.startsWith('blob:')), names = new Set(requests.filter(r => r.startsWith(site.page)).map(r => r.slice(site.page.length).split('#')[0]));
