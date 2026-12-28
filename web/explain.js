@@ -125,6 +125,10 @@ const direct = ({ index, origins }, byte) => origins[byte - AREA] === 5 && (FIEL
 /** Is the checksum of an XMP profile at `at` right? `check` knows only the place of profile 1, so a copy of it goes there. */
 const sealed = (card, at, check) => !!(check(Uint8Array.from(card).copyWithin(704, at, at + 64)) & 2);
 
+/** Does the card have an XMP user profile in bytes 960 to 1023, which no file can show? See SPEC.md, section 5.
+    Other things may stand there too, or 255 everywhere. A profile has a right checksum. */
+export const hasUserProfileBehind = (card, check) => card.subarray(960, 1022).some(b => b) && sealed(card, 960, check);
+
 /** What the voltages on the card are, for the lines above the board: { lines, standard }.
 
     A file can write a voltage where nobody looks. So the numbers come from the bytes and not from the text. The module
@@ -160,8 +164,7 @@ export function onCard(now, check, own) {
   // If [[unknown]] writes them and not a key, the reader learns what they would be there.
   if (any(896) && USER_VOLTS.some(b => direct(now, b))) holds('As an XMP user profile, bytes 896 to 959', 896);
   // The second user profile stands behind our 320 bytes. No file can reach it, so only the reader's own card can bring one.
-  // Other things may stand there too, or 255 everywhere. A profile has a right checksum.
-  if (any(960) && sealed(card, 960, check)) holds('As an XMP user profile, bytes 960 to 1023', 960);
+  if (hasUserProfileBehind(card, check)) holds('As an XMP user profile, bytes 960 to 1023', 960);
   if (own && own.subarray(896, 960).some((b, i) => b !== card[896 + i]) && own.subarray(896, 960).some(b => b) && sealed(own, 896, check)) {
     odd.unshift({ side: 'both', words: 'Your card has an XMP user profile in bytes 896 to 959. The new card loses it.', volts: [], lost: true });
   }
@@ -311,6 +314,8 @@ export function whyNot({ kind, line }, text, index) {
   // Only a comment may hold a character that isn't ASCII. A hidden one is hard to find without its name.
   const code = raw.split('#', 1)[0].trim(), [hidden] = hiddenIn(raw.split('#', 1)[0].replace(/\r$/, ''));
   if (hidden) return `This line holds a hidden character, ${hidden}. Delete it, or type the line again.`;
+  const [control] = hiddenIn(raw.match(/[\0-\x08\x0A-\x1F\x7F]/)?.[0] ?? '');
+  if (control) return `The comment in this line holds a control character, ${control}. It could hide what the line says, so only the tab is allowed. Delete it.`;
   switch (kind) {
     case 'version': return code.startsWith('ofp') ? 'This page knows only version "0.1".' : 'The file must start with ofp = "0.1". Only comments may stand before it.';
     case 'form': {

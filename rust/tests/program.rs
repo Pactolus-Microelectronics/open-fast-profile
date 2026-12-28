@@ -69,6 +69,60 @@ fn a_refusal_has_another_exit_code_and_no_file() {
     }
 }
 
+/// Section 9: if the output is an input, also under another name, nobody may lose the only copy of a card.
+#[test]
+fn the_output_must_not_be_an_input() {
+    let folder = folder("same_file");
+    let [file, card_in] = ["file", "card"].map(|n| folder.join(n));
+    let mut full = card();
+    ofp::write(FILE, &mut full).unwrap();
+    fs::write(&file, FILE).unwrap();
+    fs::write(&card_in, &full).unwrap();
+    let other_way = folder.join("..").join("same_file").join("card");
+    #[cfg(unix)]
+    let more = {
+        std::os::unix::fs::symlink(&card_in, folder.join("link")).unwrap();
+        fs::hard_link(&card_in, folder.join("hard")).unwrap();
+        ["link", "hard"]
+    };
+    #[cfg(not(unix))]
+    let more = ["CARD", "Card"];
+    for name in [&card_in, &other_way, &folder.join(more[0]), &folder.join(more[1])] {
+        assert_eq!(run("write", &[&file, &card_in], name), (Some(2), Some(full.clone())), "write to {}", name.display());
+        assert_eq!(run("read", &[&card_in], name), (Some(2), Some(full.clone())), "read to {}", name.display());
+    }
+    assert_eq!(run("write", &[&file, &card_in], &file), (Some(2), Some(FILE.into())));
+    // A copy with the same content is another file.
+    let copy = folder.join("copy");
+    fs::write(&copy, &full).unwrap();
+    assert_eq!(run("write", &[&file, &card_in], &copy).0, Some(0));
+}
+
+/// Section 5: bytes 960 to 1023 can hold a profile that no file can show, so the reader must say it.
+#[test]
+fn a_user_profile_behind_the_area() {
+    let folder = folder("user_profile");
+    let [card_in, text] = ["card", "text"].map(|n| folder.join(n));
+    let mut full = card();
+    ofp::write(FILE, &mut full).unwrap();
+    let says = |change: &dyn Fn(&mut Vec<u8>)| {
+        let mut card = full.clone();
+        card[960..].fill(0);
+        change(&mut card);
+        fs::write(&card_in, &card).unwrap();
+        let done = ofp(&[OsStr::new("read"), card_in.as_os_str(), text.as_os_str()]).output().unwrap();
+        assert_eq!((done.status.code(), fs::read_to_string(&text).unwrap()), (Some(0), FILE.to_string()));
+        String::from_utf8(done.stderr).unwrap().contains("XMP user profile")
+    };
+    assert!(!says(&|_| {}), "nothing is there");
+    assert!(!says(&|card| card[960..].fill(255)), "no right checksum");
+    assert!(says(&|card| card.copy_within(704..768, 960)));
+    assert!(!says(&|card| {
+        card.copy_within(704..768, 960);
+        card[961] ^= 1;
+    }));
+}
+
 /// `ofp read card file | head -0` must still write the file.
 #[test]
 fn nobody_reads_the_message() {

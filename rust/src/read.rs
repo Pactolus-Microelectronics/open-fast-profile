@@ -15,6 +15,9 @@ use core::fmt::Write;
 /// which OFP can't describe, such as a voltage of 1.55 V or XMP profile 3. If `out`
 /// has no room for the whole file, the error is
 /// [`ErrorKind::Room`](crate::ErrorKind::Room), and a part of the file is already in `out`.
+///
+/// The file can't show an XMP user profile in bytes 960 to 1023. Ask
+/// [`has_user_profile_behind()`](crate::has_user_profile_behind()), and tell the person.
 pub fn read(card: &[u8], out: &mut dyn Write) -> Result<u16, Error> {
     if !base_ok(card) {
         return no(0, K::Card);
@@ -56,22 +59,48 @@ pub fn read(card: &[u8], out: &mut dyn Write) -> Result<u16, Error> {
     if e {
         file.revision = area.get(196).copied().filter(|&r| r != 0x10 && r >> 4 < 10 && r & 15 < 10);
     }
-    for (n, p) in file.p.iter_mut().take(file.count).enumerate() {
-        let mut table = BOTH; // the first format that has this profile gives the shared values
-        for (f, there) in [(INTEL, x), (AMD, e)] {
-            match used(f, n) {
-                Some(raw) => {
-                    read_profile(p, f, if table == BOTH { BOTH } else { f }, raw, card);
-                    table = f;
+    let named = file.p;
+    let count = file.count;
+    let profiles = |fine: u8| {
+        let mut both = named;
+        for (n, p) in both.iter_mut().enumerate().take(count) {
+            let mut table = BOTH; // the first format that has this profile gives the shared values
+            for (f, there) in [(INTEL, x), (AMD, e)] {
+                match used(f, n) {
+                    Some(raw) => {
+                        read_profile(p, f, if table == BOTH { BOTH } else { f }, raw, card, fine & bit(f, n) != 0);
+                        table = f;
+                    }
+                    None if there => p.t[f].put(SKIP, 1),
+                    None => {}
                 }
-                None if there => p.t[f].put(SKIP, 1),
-                None => {}
             }
         }
+        both
+    };
+    // `fine` is true where that leaves fewer unknown bytes. So try it, but only where a finer byte isn't 0.
+    let mut some = 0;
+    for (f, n) in [(INTEL, 0), (INTEL, 1), (AMD, 0), (AMD, 1)] {
+        if used(f, n).is_some_and(|raw| (0..8).any(|t| finer(f, t, raw) != 0)) {
+            some |= bit(f, n);
+        }
     }
-    // Whatever the keys above don't explain is said openly.
-    let (mut b, mut o) = ([0; AREA_LEN], [Origin::Empty; AREA_LEN]);
-    write_file(&file, card, &mut Pen { b: &mut b, o: &mut o })?;
+    let explained = |file: &File| -> Result<[u8; AREA_LEN], Error> {
+        let (mut b, mut o) = ([0; AREA_LEN], [Origin::Empty; AREA_LEN]);
+        write_file(file, card, &mut Pen { b: &mut b, o: &mut o })?;
+        Ok(b)
+    };
+    let (mut best, mut fewest) = (0, usize::MAX);
+    for fine in (0..16).filter(|fine| fine & !some == 0) {
+        file.p = profiles(fine);
+        let left = area.iter().zip(explained(&file)?).filter(|&(real, ours)| *real != ours).count();
+        if left < fewest {
+            (best, fewest) = (fine, left);
+        }
+    }
+    // Whatever the keys of the best try don't explain is said openly.
+    file.p = profiles(best);
+    let b = explained(&file)?;
     let second = file.writes(AMD, 1);
     let mut unknown = 0;
     for (i, u) in file.unknown.iter_mut().enumerate() {
@@ -90,9 +119,18 @@ pub fn read(card: &[u8], out: &mut dyn Write) -> Result<u16, Error> {
     Ok(unknown)
 }
 
+/// One bit for each profile of each format.
+const fn bit(f: usize, n: usize) -> u8 {
+    1 << (2 * (f - 1) + n)
+}
+/// The finer timing `t` of a profile's bytes, counted as in the list of keys.
+fn finer(f: usize, t: usize, raw: &[u8]) -> u16 {
+    if f == AMD { get16(raw, 24 + 2 * t) } else { XMP_FINE.iter().position(|&x| x == t).map_or(0, |i| get16(raw, 31 + 3 * i)) }
+}
+
 /// Take the values of one format from its bytes into one table, but only those
-/// that the rules don't already give.
-fn read_profile(p: &mut Profile, f: usize, table: usize, raw: &[u8], card: &[u8]) {
+/// that the rules don't already give. `fine` says if the file has the finer timings.
+fn read_profile(p: &mut Profile, f: usize, table: usize, raw: &[u8], card: &[u8], fine: bool) {
     let byte = |i: usize| raw.get(i).copied().unwrap_or(0);
     let (volt, clock, times) = if f == INTEL { ([1, 2, 0], 5, 13) } else { ([0, 1, 2], 4, 6) };
     let tck = get16(raw, clock).max(1);
@@ -126,15 +164,13 @@ fn read_profile(p: &mut Profile, f: usize, table: usize, raw: &[u8], card: &[u8]
     for i in 0..9 {
         keep(p, TAA + i, get16(raw, times + 2 * i).into());
     }
-    let fine = |t: usize| if f == AMD { get16(raw, 24 + 2 * t) } else { XMP_FINE.iter().position(|&x| x == t).map_or(0, |i| get16(raw, 31 + 3 * i)) };
-    let has = (0..8).any(|t| fine(t) != 0);
     // `fine` differs between the formats on many cards, so it is never shared.
-    if has != (f == AMD) {
-        p.t[f].put(FINE, has.into());
+    if fine != (f == AMD) {
+        p.t[f].put(FINE, fine.into());
     }
-    if has {
+    if fine {
         for t in 0..8 {
-            keep(p, FINE_1 + t, fine(t).into());
+            keep(p, FINE_1 + t, finer(f, t, raw).into());
         }
     }
     if f == INTEL {

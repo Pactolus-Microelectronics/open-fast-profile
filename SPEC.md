@@ -45,9 +45,12 @@ key = [1, 2, 0x1F]    # a list of whole numbers on one line, 1 to 64 of them
   line may also end with the file.
 - Empty lines, and lines with only spaces and tabs, are fine. Spaces and tabs may stand at both ends of a line, around `=`, and around the
   brackets and commas of a list, but not inside a table header.
-- A comment may follow any item and may hold any text. Everything else is ASCII.
+- A comment may follow any item and may hold any text, but no control character except the tab. Control characters
+  are U+0000 to U+001F and U+007F, as in TOML. Everything outside a comment is ASCII.
 - Numbers have no sign and no `_`. A decimal number has no leading zeros; after `0x` they are allowed.
   `0x` is lower case; its digits can be either. No comma stands after the last number of a list.
+- This document sets no limit for the length of a file. A tool with little memory may refuse a long file, and must
+  say so.
 
 A complete file can be this short:
 
@@ -318,8 +321,12 @@ numbers of ticks. It adds an exact value where these don't give the stored one.
 
 A tool *should* leave out every value that the rules already give, and it *should* use `[[unknown]]`
 only for bytes that no key describes. The fewer unknown bytes, the better the reader. `fine` is true
-for a format if any of its finer bytes isn't 0. If one format has a profile that the other doesn't
+for a format if that leaves fewer unknown bytes. If one format has a profile that the other doesn't
 have, `skip` says so.
+
+**Bytes 960–1023.** They stand behind the profile area, so no file can describe them. If they hold an XMP user profile
+(not all 0, and the checksum of 960–1021 is right in 1022 and 1023), a reader *must* tell the person that the card
+has a profile that the file doesn't show. It still writes the file.
 
 ## 6. What a tool must refuse
 
@@ -334,6 +341,7 @@ have, `skip` says so.
 - an `[[unknown]]` without `at` or `bytes`, outside 640–959, or with a byte or a value that section 3.5 forbids
 - a file whose finished card would hold EXPO bytes that are also another XMP profile (section 3.5)
 - an `[evidence]` without `kind`
+- an output file that is the same file as an input (section 9)
 
 ## 7. Safety
 
@@ -345,8 +353,10 @@ have, `skip` says so.
 
 ## 8. What is not covered yet
 
-- XMP profile 3 and the two user profiles. On a card with EXPO, the EXPO block takes the place of
-  profile 3 and the first user profile. The second one is in 960–1023, where a tool changes nothing.
+- XMP profile 3 and the two user profiles. This version can't describe a card with XMP profile 3, or with the first
+  user profile, so a tool refuses to read it, although such a card can be healthy. Writing deletes both, because
+  EXPO takes their place (832–959), and a tool sets these bytes to 0 also when it writes no EXPO. The second user
+  profile is in 960–1023, where a tool changes nothing.
 - The fields that EXPO 1.2 added in 2026. We have no card with EXPO 1.2.
 - Registered modules (RDIMM), and modules with their own clock chip (CUDIMM).
 - The meaning of XMP header positions 7–9 and of `boost`, and of bits 1 and 5 in position 5 of EXPO.
@@ -354,14 +364,18 @@ have, `skip` says so.
 
 ## 9. Conforming
 
-A tool conforms to OFP 0.1 if it passes every case in [`suite/`](suite/). The suite needs two
-commands. A card is a raw file of 1,024 bytes. The exit code is 0 when the tool is done, and another
-number, without an output file, when it refuses.
+A tool conforms to OFP 0.1 if it follows every *must* in this document. The suite in [`suite/`](suite/) finds many
+mistakes, but not all of them. It needs two commands, and a card is a raw file of 1,024 bytes.
 
 ```
 your-tool write FILE CARD_IN CARD_OUT
 your-tool read  CARD_IN FILE_OUT
 ```
+
+The exit code is 0 when the tool is done. When it refuses, the exit code is 2 and it leaves no output file. If there
+was an older file with that name, it stays as it was.
+
+If the output is the same file as an input, a tool *must* refuse, so that nobody loses the only copy of a card.
 
 ## 10. Where this knowledge comes from
 

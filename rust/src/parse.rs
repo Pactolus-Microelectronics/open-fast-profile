@@ -106,6 +106,10 @@ pub(crate) fn parse(text: &str) -> Result<File, Error> {
     let mut line = 0_u32;
     for raw in text.lines() {
         line = line.saturating_add(1);
+        // Also in a comment: a carriage return there could hide on a screen what the line says.
+        if raw.bytes().any(|c| c.is_ascii_control() && c != b'\t') {
+            return no(line, K::Form);
+        }
         let s = code(raw);
         if s.is_empty() {
             continue;

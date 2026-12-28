@@ -96,6 +96,20 @@ fn each_format_has_its_own_speed_and_ticks() {
     assert_eq!(expo("trcd_ps = 12400\n"), "trcd = 40\ntrcd_ps = 12400\n");
 }
 
+/// "`fine` is true for a format if that leaves fewer unknown bytes." On this card of the suite only two of
+/// XMP's 24 finer bytes aren't 0. With `fine = true`, the zeros would need an `[[unknown]]` too.
+#[test]
+fn fine_is_what_leaves_fewer_unknown_bytes() {
+    let suite = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../suite/read/20-strange-but-healthy.hex");
+    let digits: String = std::fs::read_to_string(suite).unwrap().lines().filter(|l| !l.starts_with('#')).flat_map(str::split_whitespace).collect();
+    let card: Vec<u8> = (0..digits.len() / 2).map(|i| u8::from_str_radix(&digits[2 * i..2 * i + 2], 16).unwrap()).collect();
+    let mut text = String::new();
+    read(&card, &mut text).unwrap();
+    assert!(!text.contains("fine"), "XMP has false and EXPO has true, as the rules say\n{text}");
+    let finer: Vec<&str> = text.split("[[unknown]]").skip(1).filter(|u| number(u, "at").is_some_and(|at| (735..759).contains(&at))).collect();
+    assert_eq!(finer, ["\nat = 743\nbytes = [0x5C, 0x9D]\n\n"], "{text}");
+}
+
 /// "It should use `[[unknown]]` only for bytes that no key describes." Here every
 /// key has a value that no rule gives, so every line must come back.
 #[test]

@@ -64,6 +64,13 @@ pub fn check(card: &[u8]) -> u8 {
     seals(card).iter().enumerate().fold(0, |m, (i, s)| m | (u8::from(s.calculated == s.stored) << i))
 }
 
+/// Does the card have an XMP user profile in bytes 960..=1023? They stand behind the profile
+/// area, so no OFP file can show it, and a reader must tell the person (section 5 of `SPEC.md`).
+pub fn has_user_profile_behind(card: &[u8]) -> bool {
+    let block = card.get(960..1022).unwrap_or(&[]);
+    block.iter().any(|&b| b != 0) && crc16(block) == get16(card, 1022)
+}
+
 /* ---- only for this crate ---- */
 
 /// [`BLOCKS`] again, but counted from the start of the profile area.

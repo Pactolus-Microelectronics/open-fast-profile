@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 
 /// The suite had this many cases when this test was written. More is fine, but
 /// fewer means that a file got lost. Please raise a number when you add a case.
-const WRITE: usize = 108; // 54 files, each on card-a and on card-b
-const REFUSE: usize = 178;
-const READ: usize = 25;
+const WRITE: usize = 110; // 55 files, each on card-a and on card-b
+const REFUSE: usize = 183;
+const READ: usize = 26;
 const READ_REFUSE: usize = 22;
 
 const PROFILES: std::ops::Range<usize> = AREA..AREA + AREA_LEN;

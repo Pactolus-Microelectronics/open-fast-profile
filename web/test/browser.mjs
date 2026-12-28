@@ -7,8 +7,8 @@
      JOBS=2 node web/test/browser.mjs     two windows at a time and not four, for a busy computer
 
    It uses Edge or Chrome from this computer. ofp.py, the other implementation, says which
-   bytes are right. Only files with a control character in a comment are compared with the
-   page's own WebAssembly, because ofp.py refuses them; see `tool` below. */
+   bytes are right. Where a case needs many answers, the page's own WebAssembly gives them,
+   because that is faster; see `tool` below. The suite checks that both agree. */
 import { execFileSync } from 'node:child_process';
 import { strict as assert } from 'node:assert';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,8 +32,7 @@ function python(text, card = cardA) {
   return readFileSync(out);
 }
 
-/** What the page's own tool says about exactly these bytes. For files on which ofp.py is stricter:
-    it refuses a control character in a comment, and rust/ takes it. The page must not hide which one it runs. */
+/** What the page's own tool says about exactly these bytes, or null if it refuses them. */
 const module = await load(readFileSync(new URL('../dist/ofp.wasm', import.meta.url)));
 const tool = (t, card = cardA) => { const w = module.write(Buffer.from(t), card); return w.ok ? Buffer.from(w.card) : null; };
 
@@ -682,7 +681,7 @@ const cases = {
   },
 
   async 'hidden characters are shown, and no line draws over another one'(open) {
-    const odd = ['\u202E', '\u2066', '\u200B', '\u00A0', '\u2028', '\u2029', '\x07', '\x85', '\uFEFF', '\uE000', '\u{E0041}'];
+    const odd = ['\u202E', '\u2066', '\u200B', '\u00A0', '\u2028', '\u2029', '\u200F', '\x85', '\uFEFF', '\uE000', '\u{E0041}'];
     const t = example.replace('vdd_mv = 1250', `vdd_mv = 1250 # ${odd.map((c, i) => c + 'abcdefghijk'[i]).join('')} end`) + `# a${'\u0336\u0301\u0302\u0303'.repeat(40)}\ncl_list = [38]\n`;
     const page = await open(toHash(t.replace('cl_list = [38]\n', '')));
     const line = page.locator('.ln').nth(10);
@@ -693,19 +692,17 @@ const cases = {
     await cursor(page, 'vdd_mv = 1250');
     await page.waitForFunction(() => /U\+202E/.test(document.getElementById('words').textContent));
     assert.equal(await page.locator('.ln').last().evaluate(l => getComputedStyle(l).overflowY), 'clip');
-    await right(page, tool(t.replace('cl_list = [38]\n', '')));
+    await right(page, python(t.replace('cl_list = [38]\n', '')));
   },
 
   ...Object.fromEntries(Object.entries({
-    'a lone CR': example.replace('vdd_mv = 1250', 'vdd_mv = 1250 # note\rvdd_mv = 1500'),
     'CR LF': example.replaceAll('\n', '\r\n'),
     'one CR LF': example.replace('cl = 38\n', 'cl = 38\r\n'),
-    'CR CR LF': example.replaceAll('\n', '\r\n').replace('# ', '# \r\r\n# '),
     'private characters': example + '# \uE000\uE001\uF8FF\u{F0000}\u{F0001}\n',
   }).map(([name, t]) => [`exact bytes: a link with ${name}`, async open => {
     const page = await open(toHash(t));
     assert.equal(await page.locator('.ln').count(), t.split('\n').length, 'only LF starts a line');
-    await right(page, tool(t), 'the answer of the tool for the bytes that came in');
+    await right(page, python(t), 'the bytes for the text that came in');
     await right(page, python(example), 'and no part of a comment became a setting');
     assert.equal((await download(page, '#savefile')).body.toString(), t, 'Save file gives the same bytes');
     await page.click('#link');
@@ -715,6 +712,24 @@ const cases = {
     await page.keyboard.press('Backspace');
     await page.keyboard.type('6');
     assert.equal((await download(page, '#savefile')).body.toString(), t.replace('cl = 38', 'cl = 36'), 'also after an edit');
+  }])),
+
+  // SPEC.md, section 3. The page must show such a file as it is, say where the character is, and give no bytes.
+  ...Object.fromEntries(Object.entries({
+    'a lone CR that covers a voltage': [example.replace('vdd_mv = 1250', 'vdd_mv = 1500 # \rvdd_mv = 1250'), 11, 'U+000D'],
+    'CR CR LF': [example.replaceAll('\n', '\r\n').replace('# ', '# \r\r\n# '), 1, 'U+000D'],
+    'a bell': [example.replace('vdd_mv = 1250', 'vdd_mv = 1250 # a\x07b'), 11, 'U+0007'],
+    'a zero byte': [example + '# a\0b\n', example.split('\n').length, 'U+0000'],
+    'a delete character': [example + '#\x7F', example.split('\n').length, 'U+007F'],
+  }).map(([name, [t, line, sign]]) => [`exact bytes: a comment with ${name} is refused`, async open => {
+    const page = await open(toHash(t));
+    assert.equal(tool(t), null);
+    assert.equal(await page.locator('.ln').count(), t.split('\n').length, 'only LF starts a line');
+    assert.ok(await page.locator('.ln').nth(line - 1).locator('.odd').count() >= 1, 'the character is a box');
+    assert.match(await page.textContent('#facts'), /^No bytes yet/);
+    assert.ok((await page.textContent('#words')).includes(`a control character, ${sign}.`), await page.textContent('#words'));
+    assert.ok(await page.isDisabled('#savecard'));
+    assert.equal((await download(page, '#savefile')).body.toString(), t, 'Save file gives the same bytes');
   }])),
 
   async 'exact bytes: a file from the computer'(open) {
@@ -727,10 +742,10 @@ const cases = {
     assert.equal((await download(page, '#savefile')).body.toString(), bell);
   },
   async 'exact bytes: the largest file, with a hidden character behind every letter'(open) {
-    const page = await open(), t = example + '# ' + 'a\x07'.repeat((65_536 - example.length - 2) / 2 | 0);
+    const page = await open(), t = example + '# ' + 'a\u200B'.repeat((65_536 - example.length - 2) / 4 | 0); // U+200B is three bytes
     await choose(page, file('largest.toml', t));
     assert.match(await status(page), /Opened largest\.toml/);
-    await right(page, tool(t));
+    await right(page, python(t));
     assert.ok(await page.locator('.odd').count() >= 1);
     assert.equal((await download(page, '#savefile')).body.toString(), t);
   },

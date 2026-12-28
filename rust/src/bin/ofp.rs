@@ -4,11 +4,24 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::{env, fs, path::Path, process::ExitCode};
 
+/// Is it the same file, also under another name or behind a link? On Windows, std can't
+/// recognise a hard link. A file that isn't there is no other file.
+fn same_file(one: &OsString, other: &OsString) -> bool {
+    #[cfg(unix)]
+    let id = |p: &OsString| fs::metadata(p).map(|m| (std::os::unix::fs::MetadataExt::dev(&m), std::os::unix::fs::MetadataExt::ino(&m)));
+    #[cfg(not(unix))]
+    let id = |p: &OsString| fs::canonicalize(p);
+    matches!((id(one), id(other)), (Ok(a), Ok(b)) if a == b)
+}
+
 fn run(a: &[OsString]) -> Result<(), String> {
     let load = |p: &OsString| fs::read(p).map_err(|e| format!("{}: {e}", Path::new(p).display()));
     let save = |p: &OsString, b: &[u8]| fs::write(p, b).map_err(|e| format!("{}: {e}", Path::new(p).display()));
     let no = |e: ofp::Error| format!("refused: {e}");
     match a {
+        [_, inputs @ .., out] if inputs.iter().any(|p| same_file(p, out)) => {
+            Err(format!("refused: {} is also an input, and it could be the only copy. Choose another name for the output", Path::new(out).display()))
+        }
         [w, file, card, out] if w == "write" => {
             let text = String::from_utf8(load(file)?).map_err(|_| "refused: not UTF-8")?;
             let mut card = load(card)?;
@@ -17,8 +30,12 @@ fn run(a: &[OsString]) -> Result<(), String> {
         }
         [r, card, out] if r == "read" => {
             let mut text = String::new();
-            let unknown = ofp::read(&load(card)?, &mut text).map_err(no)?;
+            let card = load(card)?;
+            let unknown = ofp::read(&card, &mut text).map_err(no)?;
             save(out, text.as_bytes())?;
+            if ofp::has_user_profile_behind(&card) {
+                let _ = writeln!(std::io::stderr(), "bytes 960 to 1023 of this card hold an XMP user profile. The file doesn't show it");
+            }
             // The file is what counts. It's fine if nobody reads this line.
             let _ = writeln!(std::io::stdout(), "{unknown} unexplained bytes");
             Ok(())

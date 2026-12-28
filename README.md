@@ -71,7 +71,7 @@ OFP is not a third format for motherboards to learn. A tool turns it into the tw
 | | |
 | --- | --- |
 | [`SPEC.md`](SPEC.md) | The format, and every byte that it becomes |
-| [`suite/`](suite/) | 335 test cases that any tool can run |
+| [`suite/`](suite/) | 351 test cases that any tool can run |
 | [`ofp.py`](ofp.py) | A readable implementation. Python 3.9 or newer, no packages needed |
 | [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies. It builds for a Cortex-M4 |
 | [`c/`](c/) | A C99 library, also for firmware, and [how to build it](c/README.md) |
@@ -80,8 +80,7 @@ OFP is not a third format for motherboards to learn. A tool turns it into the tw
 | [`examples/`](examples/) | Files to start from |
 
 The first user is [Keyway](https://github.com/Pactolus-Microelectronics/keyway), a repair tool for
-these cards. It is made for an STM32 board, but so far it has only run in an emulator. Both repositories
-belong to Pactolus Microelectronics.
+these cards. It runs on an STM32 board. Both repositories belong to Pactolus Microelectronics.
 
 ## Use your own card or tool
 
@@ -95,7 +94,7 @@ python ofp.py write my-card.ofp.toml my-card.bin new-card.bin
 ```
 
 A tool ends with 0 when it is done. When it refuses, it ends with 2 and writes nothing; an older output
-file stays.
+file stays. It also refuses an output that is one of its input files, because that could be your only copy.
 
 ```sh
 python suite/run.py -- your-tool
@@ -110,13 +109,11 @@ if your tool starts slowly.
 
 **You can repeat this:**
 
-- All three tools, in Python, Rust and C, pass all cases of the suite.
+- The tools in Python and Rust pass all 351 cases of the suite. The C tool passes 345. It doesn't follow the newest
+  cases yet: an output that is also an input, and a user profile behind the 320 bytes.
 - On 200 random files and 150 random cards (commit `7fb321a`, `--seed 501 --files 200 --cards 150`), the three
   tools refused the same 198 and gave the same bytes for the other 152. The text that they write for a card can
   differ.
-- We know two differences that this run can't show. The Rust tool accepts a file with a control character in a
-  comment, and the other two refuse it. If the old and the new card are the same file, the C tool refuses, and the
-  other two write it.
 - For one real product, the TEAMGROUP kit [below](#check-our-claim), the example file gives all 320 bytes. It needs
   no `[[unknown]]`. We made the rules with this card in front of us, so it shows that they fit. It doesn't prove that they
   are right for every stick.

@@ -7,6 +7,8 @@
 Section numbers in the comments are those of the specification, SPEC.md.
 SPDX-License-Identifier: Apache-2.0
 """
+import itertools
+import os
 import re
 import sys
 
@@ -322,12 +324,12 @@ def unchecked_card(source, card):
 def nearest(value, allowed):
     return min(allowed, key=lambda candidate: abs(candidate - value))
 
-def stored_values(block, fmt):
+def stored_values(block, fmt, fine):
     """What the bytes of one profile say, without the values that no key can express."""
     values = {key: (block[at] >> 5) * 1000 + (block[at] & 31) * 50 for key, at in VOLTAGES_AT[fmt].items()}
     values.update((key, get16(block, at)) for key, at in NUMBERS_AT[fmt].items())
-    values["fine"] = any(block[31:55] if fmt == "xmp" else block[24:40])
-    if values["fine"]:
+    values["fine"] = fine
+    if fine:
         values.update((key, get16(block, at)) for key, at in FINE_AT[fmt].items())
     if fmt == "xmp":
         values["cl_list"] = [cas for bit, cas in enumerate(CAS) if block[7 + bit // 8] >> bit % 8 & 1]
@@ -348,12 +350,12 @@ def has_profile(card, fmt, index):
     at, letters = LETTERS[fmt]
     return card[at:at + len(letters)] == letters and any(card[PROFILES_AT[fmt][index] + NUMBERS_AT[fmt]["tck_ps"]:][:2])
 
-def describe_profile(card, formats, index, name):
-    """Return the tables of one profile as text, without what the rules already give."""
+def describe_profile(card, formats, index, name, fine):
+    """Return the tables of one profile as text, without what the rules already give. `fine` is for each format."""
     blocks = {fmt: card[PROFILES_AT[fmt][index]:][:SIZE[fmt]] for fmt in formats if has_profile(card, fmt, index)}
     values, needed, matters = {}, {}, {}
     for fmt, block in blocks.items():
-        stored = {**stored_values(block, fmt), **({"name": name} if fmt == "xmp" else {})}
+        stored = {**stored_values(block, fmt, fine[fmt]), **({"name": name} if fmt == "xmp" else {})}
         values[fmt], needed[fmt] = {}, []
         for key, (allowed, rule) in PROFILE.items():
             default = rule and rule(values[fmt], card, fmt)
@@ -383,13 +385,13 @@ def show(header, table):
         lines.append(f"{key} = {str(value).lower() if type(value) is bool else value}")
     return "\n".join(lines) + "\n"
 
-def describe(card, formats, count, pad):
+def describe(card, formats, count, pad, fine):
     """Describe the card with `count` profiles. Return the number of unknown bytes and the file."""
     source = 'ofp = "0.1"\n' + (f'formats = "{formats[0]}"\n' if len(formats) == 1 else "")
     for index in range(count):
         name = card[XMP + 14 + 16 * index:][:16].rstrip(bytes([pad]))
         name = re.sub(rb'[^ !#-\[\]-~]', b"?", re.sub(rb'[^ !#-\[\]-~]+\Z', b"", name)).decode()
-        source += describe_profile(card, formats, index, name)
+        source += describe_profile(card, formats, index, name, fine[index])
     pmic, revision = card[XMP + 5:XMP + 7], f"{card[EXPO + 4]:02X}"
     xmp = {**({"pmic": list(pmic)} if pmic != card[198:200] else {}), **({"pad": pad} if pad != 32 else {})}
     if "xmp" in formats and xmp:
@@ -418,23 +420,42 @@ def read_card(card):
     if not formats:
         raise ValueError("the card has no XMP profile and no EXPO profile")
     check_finished(card)
-    two = any(has_profile(card, fmt, 1) for fmt in formats)
-    drafts = [describe(card, formats, 2 if two else 1, pad) for pad in (32, 0)]
+    count = 2 if any(has_profile(card, fmt, 1) for fmt in formats) else 1
+    # `pad` and each `fine` are true or false because that leaves fewer unknown bytes. So try them all.
+    choices = [dict(zip(SIZE, pair)) for pair in itertools.product((False, True), repeat=2)]
+    drafts = [describe(card, formats, count, pad, fine)
+              for pad in (32, 0) for fine in itertools.product(choices, repeat=count)]
     return min(drafts, key=lambda draft: draft[0])[1]
 
+def has_second_user_profile(card):
+    """Bytes 960 to 1023 stand behind the profile area, so no file can say what they hold (section 5)."""
+    return any(card[960:1022]) and crc16(card[960:1022]) == get16(card, 1022)
+
+
+def same_file(one, other):
+    """Compares the files and not the names. A file that isn't there is no other file."""
+    try:
+        return os.path.samefile(one, other)
+    except OSError:
+        return False
 
 def main(args):
     try:
-        if len(args) == 4 and args[0] == "write":
-            with open(args[1], "rb") as file, open(args[2], "rb") as card:
-                result = write_card(file.read().decode("utf-8"), card.read())
-        elif len(args) == 3 and args[0] == "read":
-            with open(args[1], "rb") as card:
-                result = read_card(card.read()).encode()
-        else:
+        if (len(args), args[:1]) not in ((4, ["write"]), (3, ["read"])):
             raise ValueError("usage: ofp.py write FILE CARD_IN CARD_OUT | ofp.py read CARD_IN FILE_OUT")
+        if any(same_file(path, args[-1]) for path in args[1:-1]):
+            raise ValueError(f"{args[-1]} is also an input, and it could be the only copy. Choose another name for the output")
+        with open(args[-2], "rb") as file:
+            card = file.read()
+        if args[0] == "write":
+            with open(args[1], "rb") as file:
+                result = write_card(file.read().decode("utf-8"), card)
+        else:
+            result = read_card(card).encode()
         with open(args[-1], "wb") as out:
             out.write(result)
+        if args[0] == "read" and has_second_user_profile(card):
+            print("ofp: bytes 960 to 1023 of this card hold an XMP user profile. The file doesn't show it", file=sys.stderr)
     except (ValueError, OSError) as error:
         print(f"ofp: {error}", file=sys.stderr)
         return 2
