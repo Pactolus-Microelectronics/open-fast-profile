@@ -79,15 +79,16 @@ fn the_output_must_not_be_an_input() {
     fs::write(&file, FILE).unwrap();
     fs::write(&card_in, &full).unwrap();
     let other_way = folder.join("..").join("same_file").join("card");
+    let hard = folder.join("hard");
+    fs::hard_link(&card_in, &hard).unwrap();
     #[cfg(unix)]
     let more = {
         std::os::unix::fs::symlink(&card_in, folder.join("link")).unwrap();
-        fs::hard_link(&card_in, folder.join("hard")).unwrap();
-        ["link", "hard"]
+        folder.join("link")
     };
     #[cfg(not(unix))]
-    let more = ["CARD", "Card"];
-    for name in [&card_in, &other_way, &folder.join(more[0]), &folder.join(more[1])] {
+    let more = folder.join("CARD");
+    for name in [&card_in, &other_way, &hard, &more] {
         assert_eq!(run("write", &[&file, &card_in], name), (Some(2), Some(full.clone())), "write to {}", name.display());
         assert_eq!(run("read", &[&card_in], name), (Some(2), Some(full.clone())), "read to {}", name.display());
     }

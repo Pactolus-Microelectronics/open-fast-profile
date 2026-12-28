@@ -4,14 +4,31 @@ use std::ffi::OsString;
 use std::io::Write;
 use std::{env, fs, path::Path, process::ExitCode};
 
-/// Is it the same file, also under another name or behind a link? On Windows, std can't
-/// recognise a hard link. A file that isn't there is no other file.
+/// Is it the same file, also under another name or behind a link? A file that isn't there is no other file.
 fn same_file(one: &OsString, other: &OsString) -> bool {
     #[cfg(unix)]
     let id = |p: &OsString| fs::metadata(p).map(|m| (std::os::unix::fs::MetadataExt::dev(&m), std::os::unix::fs::MetadataExt::ino(&m)));
     #[cfg(not(unix))]
     let id = |p: &OsString| fs::canonicalize(p);
-    matches!((id(one), id(other)), (Ok(a), Ok(b)) if a == b)
+    matches!((id(one), id(other)), (Ok(a), Ok(b)) if a == b) || locked_together(one, other)
+}
+
+/// On Windows, std can't tell the number of a file, so a hard link looks like another file. But Windows knows:
+/// while we hold `one` and let nobody write to it, `other` can't be opened for writing if it is the same file.
+#[cfg(windows)]
+fn locked_together(one: &OsString, other: &OsString) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    let writable = || fs::OpenOptions::new().write(true).open(other).is_ok(); // this changes nothing in the file
+    if !writable() {
+        return false; // nothing is there, or nobody may write to it: then we can't destroy it either
+    }
+    let held = fs::OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(one);
+    held.is_ok() && !writable()
+}
+#[cfg(not(windows))]
+fn locked_together(_: &OsString, _: &OsString) -> bool {
+    false
 }
 
 fn run(a: &[OsString]) -> Result<(), String> {

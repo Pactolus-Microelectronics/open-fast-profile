@@ -34,7 +34,7 @@ write `py` in place of `python`.
    of timings that also stand on a real stick.
 2. `write` puts both formats on it. It says nothing when all is well.
 3. `read` turns the new card back into text. Open `fast.ofp.toml`: it holds the numbers of the example.
-4. The last one tests the Python tool and ends with `335 of 335 cases passed`. It takes about half a
+4. The last one tests the Python tool and ends with `351 of 351 cases passed`. It takes about half a
    minute, and longer on a busy computer.
 
 They are the same in Bash, PowerShell and the Windows command prompt.
@@ -201,7 +201,7 @@ that you know from a confidential specification.
 | Bytes of a real TEAMGROUP card in the suite: case 02 of `suite/write/` and `suite/read/`, and 40 bytes of card A | MIT, copyright Ubihazard. [`LICENSES/MIT-ubihazard.txt`](LICENSES/MIT-ubihazard.txt) says where they stand. First published by [ddr5-spd-recovery](https://github.com/ubihazard/ddr5-spd-recovery) |
 
 Everybody may implement OFP, also in closed products. Please say "conforms to OFP 0.1" only if your
-tool passes the whole suite.
+tool passes the whole suite and follows every *must* in [`SPEC.md`](SPEC.md).
 
 XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc.
 This project isn't connected to, or approved by, Intel, AMD or JEDEC.

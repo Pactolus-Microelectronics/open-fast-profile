@@ -9,6 +9,7 @@ import { load } from '../ofp.js';
 import { hasUserProfileBehind } from '../explain.js';
 
 const refuse = why => { console.error(why); process.exit(2); };
+for (const event of ['uncaughtException', 'unhandledRejection']) process.on(event, e => refuse(e.message)); // a file that can't be read or written
 const ofp = await load(readFileSync(new URL('../dist/ofp.wasm', import.meta.url)));
 const [command, ...paths] = process.argv.slice(2);
 /** The same file, also under another name. A file that isn't there is no other file. */

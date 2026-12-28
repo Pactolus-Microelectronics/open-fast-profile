@@ -38,5 +38,5 @@ cd open-fast-profile/rust
 cargo test
 ```
 
-This runs every case of the test suite, and it names each one that fails. If all tests pass, the crate
-and its program conform to OFP 0.1. The published package will not contain the suite.
+This runs every case of the test suite, and it names each one that fails. The suite finds many
+mistakes, but not all of them. The published package will not contain the suite.
