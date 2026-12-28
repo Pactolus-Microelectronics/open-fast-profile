@@ -125,6 +125,9 @@ VOLTAGES_AT = {"xmp": {"vpp_mv": 0, "vdd_mv": 1, "vddq_mv": 2, "vmc_mv": 4},
                "expo": {"vdd_mv": 0, "vddq_mv": 1, "vpp_mv": 2}}
 VOLTAGE_BYTES = {start + at for fmt in SIZE for start in PROFILES_AT[fmt] for at in VOLTAGES_AT[fmt].values()}
 NUMBERS_AT = {"xmp": {"tck_ps": 5, **positions(13, 2, NINE)}, "expo": {"tck_ps": 4, **positions(6, 2, NINE)}}
+CLOCK_BYTES = {start + NUMBERS_AT[fmt]["tck_ps"] + i for fmt in SIZE for start in PROFILES_AT[fmt] for i in (0, 1)}
+LETTER_BYTES = {start + i for start, letters in LETTERS.values() for i in range(len(letters))}
+USER_VOLTAGES = {896 + at for at in VOLTAGES_AT["xmp"].values()}  # of a user profile, for which OFP has no keys
 FINE_AT = {"xmp": positions(31, 3, "trrd_l_ps tccd_l_wr_ps tccd_l_wr2_ps tccd_l_wtr_ps "
                                    "tccd_s_wtr_ps tccd_l_ps trtp_ps tfaw_ps"),
            "expo": positions(24, 2, "trrd_l_ps tccd_l_ps tccd_l_wr_ps tccd_l_wr2_ps "
@@ -139,6 +142,35 @@ def check_card(card):
         raise ValueError(f"byte 2 of the card is 0x{card[2]:02X}, not 0x12 (DDR5)")
     if crc16(card[:510]) != get16(card, 510):
         raise ValueError("the base checksum of the card (bytes 510 and 511) is wrong")
+
+
+# ---- What an [[unknown]] must leave alone (section 3.5)
+
+def written_in(file, fmt):
+    """Which profiles the file writes in this format: 0 is profile 1, and 1 is profile 2 (section 3.3)."""
+    if fmt not in file["top"].get("formats", "xmp+expo").split("+"):
+        return []
+    return [index for index, profile in enumerate(file["profiles"]) if not profile.get(f"[profile.{fmt}]", {}).get("skip")]
+
+def forbidden(file, at, value):
+    """Say why no [[unknown]] of this file may give this value to byte `at`. None means that it may."""
+    if at > 959:
+        return "is behind the profile area"
+    if at in CHECKSUMS:
+        return "is a checksum"
+    if at in VOLTAGE_BYTES:
+        return "is a voltage"
+    if at in CLOCK_BYTES:
+        return "belongs to a clock, `tck_ps`"
+    if at in LETTER_BYTES:
+        return "belongs to the letters of a format"
+    if at >= EXPO and not written_in(file, "expo"):
+        return "belongs to another XMP profile when EXPO isn't there"
+    if at in USER_VOLTAGES and 1 not in written_in(file, "expo"):
+        return "is a voltage of an XMP user profile when EXPO has no profile 2"
+    if at == XMP + 3 and value & 4:
+        return "says with this value that XMP profile 3 exists"
+    return None
 
 
 # ---- Reading the text of a file (section 3)
@@ -202,9 +234,9 @@ def parse(source):
             if key not in table:
                 fail(line, f"{header} needs `{key}`")
         if header == "[[unknown]]":
-            last = table["at"] + len(table["bytes"]) - 1
-            if last > 959 or (CHECKSUMS | VOLTAGE_BYTES) & set(range(table["at"], last + 1)):
-                fail(line, f"bytes {table['at']} to {last} touch a checksum or a voltage, or go past byte 959")
+            for at, value in enumerate(table["bytes"], table["at"]):
+                if why := forbidden(file, at, value):
+                    fail(line, f"[[unknown]] must not write byte {at}, which {why}")
     return file
 
 def all_values(profile, card, fmt):
@@ -239,15 +271,29 @@ def profile_bytes(values, card, fmt):
         block[59], block[60] = values["boost"], values["command_rate"]
     return block
 
+def check_finished(card):
+    """Refuse a card with EXPO that would also hold an XMP profile (section 3.5)."""
+    if card[EXPO:EXPO + 4] != b"EXPO":
+        return
+    for start, name in ((832, "XMP profile 3"), (896, "an XMP user profile")):
+        checksum = start + 62
+        if any(card[start:checksum]) and crc16(card[start:checksum]) == get16(card, checksum):
+            raise ValueError(f"with EXPO, bytes {start} to {checksum + 1} would also be {name} (see section 3.5 of SPEC.md)")
+
 def write_card(source, card):
     """Return the whole new card. Raise ValueError if the file or the card is refused."""
+    new = unchecked_card(source, card)
+    check_finished(new)
+    return new
+
+def unchecked_card(source, card):
+    """The same without the last check. A reader needs it for a card that isn't finished yet."""
     file = parse(source)
     check_card(card)
     new = bytearray(card)
     new[640:960] = bytes(320)
     for fmt in file["top"].get("formats", "xmp+expo").split("+"):
-        written = {index: all_values(profile, card, fmt) for index, profile in enumerate(file["profiles"])
-                   if not profile.get(f"[profile.{fmt}]", {}).get("skip")}
+        written = {index: all_values(file["profiles"][index], card, fmt) for index in written_in(file, fmt)}
         if not written:
             raise ValueError(f"every profile is skipped in {fmt.upper()}")
         for index, values in written.items():
@@ -351,10 +397,12 @@ def describe(card, formats, count, pad):
     if "expo" in formats and revision != "10" and revision.isdigit():
         source += show("[expo]", {"revision": f"{revision[0]}.{revision[1]}"})
     # Whatever this file doesn't give back becomes [[unknown]].
-    written = write_card(source, card)
+    written = unchecked_card(source, card)
     differs = bytes(written[at] != card[at] and at not in CHECKSUMS for at in range(640, 960))
-    if any(differs[at - 640] for at in VOLTAGE_BYTES):
-        raise ValueError("the card holds a voltage that no key can describe")
+    file = parse(source)
+    for at in range(640, 960):
+        if differs[at - 640] and (why := forbidden(file, at, card[at])):
+            raise ValueError(f"no key describes byte {at} of the card, which {why}")
     for run in re.finditer(b"\x01{1,64}", differs):
         at = 640 + run.start()
         source += show("[[unknown]]", {"at": at, "bytes": list(card[at:640 + run.end()])})
@@ -369,6 +417,7 @@ def read_card(card):
     formats = [fmt for fmt in SIZE if has_profile(card, fmt, 0) or has_profile(card, fmt, 1)]
     if not formats:
         raise ValueError("the card has no XMP profile and no EXPO profile")
+    check_finished(card)
     two = any(has_profile(card, fmt, 1) for fmt in formats)
     drafts = [describe(card, formats, 2 if two else 1, pad) for pad in (32, 0)]
     return min(drafts, key=lambda draft: draft[0])[1]

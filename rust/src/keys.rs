@@ -108,6 +108,10 @@ impl File {
         const P: Profile = Profile { line: 0, name: None, t: [T; 3] };
         Self { count: 0, p: [P; 2], formats: 3, pmic: None, pad: None, revision: None, unknown: [None; AREA_LEN] }
     }
+    /// Section 3.3: does the file write this profile, 0 or 1, in this format?
+    pub(crate) fn writes(&self, f: usize, n: usize) -> bool {
+        self.formats >> (f - 1) & 1 == 1 && self.p.iter().take(self.count).nth(n).is_some_and(|p| !p.skipped(f))
+    }
 }
 
 impl Profile {

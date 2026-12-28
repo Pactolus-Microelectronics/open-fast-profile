@@ -50,9 +50,10 @@ and the Content-Security-Policy in `index.html` forbids that too. A link holds a
 2,000 lines. A longer or damaged link gives a sentence, and the page keeps its file.
 
 A file can look different from what it says. So every hidden character has a box, and the lines above the
-board, such as `XMP 1: 6000 MT/s, CL 38, VDD 1.25 V`, are read from the bytes and not from the text. They look
-at every place where a profile can stand, also if the card says that none is there, and they count the bytes
-that `[[unknown]]` writes. `test/attacks.mjs` holds files that try to hide a voltage from them.
+board, such as `XMP 1: 6000 MT/s, CL 38, VDD 1.25 V`, are read from the bytes and not from the text, and they
+count the bytes that `[[unknown]]` writes. If a file breaks a rule of section 3.5 of [SPEC.md](../SPEC.md), it is
+refused, and the page says which byte is meant and why. `test/attacks.mjs` holds files of both
+kinds, and `test/words.mjs` tries every byte.
 
 **Save card** writes only after these lines were on the screen, for exactly the bytes that it writes. If one was
 not, the page scrolls to it and says so, and the next press saves. On a screen that is too small for a line,

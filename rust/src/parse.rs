@@ -1,6 +1,6 @@
 //! From the text of an OFP file to its values (section 3 of SPEC.md).
 
-use crate::blocks::{AREA, on_checksum, on_voltage};
+use crate::blocks::{AREA, AREA_LEN, forbidden};
 use crate::error::{Error, ErrorKind as K, no};
 use crate::keys::{AMD, BOTH, FINE, File, INTEL, KEYS, NAME, SKIP, allowed, latency, xmp_only};
 
@@ -69,6 +69,8 @@ struct Loose {
     line: u32,
     at: Option<u32>,
     bytes: Option<([u32; 64], usize)>,
+    /// The first one that is only allowed if the file writes profile 2 in EXPO. That is known at the end.
+    needs_second: u32,
 }
 impl Loose {
     /// Put the bytes into the file when the table ends (section 3.5).
@@ -78,12 +80,17 @@ impl Loose {
             return Ok(());
         }
         let (Some(at), Some((b, n))) = (self.at.take(), self.bytes.take()) else { return no(line, K::Missing) };
+        let expo = file.formats >> (AMD - 1) & 1 == 1; // `formats` stands above all tables
         for (i, v) in b.iter().take(n).enumerate() {
-            let pos = (at as usize).checked_sub(AREA).map(|p| p + i).filter(|&p| !on_checksum(p) && !on_voltage(p));
-            match (pos.and_then(|p| file.unknown.get_mut(p)), u8::try_from(*v)) {
-                (Some(u), Ok(v)) => *u = Some(v),
-                _ => return no(line, K::Value),
+            let pos = (at as usize).checked_sub(AREA).map_or(AREA_LEN, |p| p + i);
+            let (Some(u), Ok(v)) = (file.unknown.get_mut(pos), u8::try_from(*v)) else { return no(line, K::Value) };
+            if forbidden(pos, v, expo, true) {
+                return no(line, K::Forbidden);
             }
+            if forbidden(pos, v, expo, false) && self.needs_second == 0 {
+                self.needs_second = line;
+            }
+            *u = Some(v);
         }
         Ok(())
     }
@@ -261,6 +268,9 @@ pub(crate) fn parse(text: &str) -> Result<File, Error> {
     }
     if proof != 0 && proof_keys & 1 == 0 {
         return no(proof, K::Missing);
+    }
+    if loose.needs_second != 0 && !file.writes(AMD, 1) {
+        return no(loose.needs_second, K::Forbidden);
     }
     Ok(file)
 }

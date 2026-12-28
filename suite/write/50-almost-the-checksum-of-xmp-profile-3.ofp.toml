@@ -1,0 +1,22 @@
+ofp = "0.1"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+[profile.expo]
+fine = false
+trc_ps = 44000
+twr_ps = 30000
+trfc1_ns = 295
+trfc2_ns = 160
+trfcsb_ns = 130
+
+# One bit beside the checksum of bytes 832 to 893
+[[unknown]]
+at = 894
+bytes = [0xB8, 0xE4]

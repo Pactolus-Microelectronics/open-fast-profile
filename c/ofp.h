@@ -27,6 +27,8 @@ enum ofp_result {
     OFP_CARD_PROFILE_CHECKSUM,
     OFP_CARD_NO_PROFILE,
     OFP_CARD_VOLTAGE,
+    OFP_CARD_FORBIDDEN,
+    OFP_CARD_ANOTHER_PROFILE,
     /* about the file */
     OFP_FILE_VERSION,
     OFP_FILE_FORM,
@@ -43,6 +45,7 @@ enum ofp_result {
     OFP_FILE_TIMING,
     OFP_FILE_SKIPPED,
     OFP_FILE_UNKNOWN,
+    OFP_FILE_ANOTHER_PROFILE,
     /* about the caller, or about this library */
     OFP_NO_ROOM,
     OFP_NOT_CONFIRMED

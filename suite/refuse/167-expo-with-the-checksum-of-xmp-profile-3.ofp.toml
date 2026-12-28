@@ -1,0 +1,12 @@
+# Bytes 894 and 895 are the right checksum of 832 to 893. As XMP profile 3, the letters EXPO are 2.25 V, 3.20 V and 2.80 V
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[[unknown]]
+at = 894
+bytes = [224, 99]

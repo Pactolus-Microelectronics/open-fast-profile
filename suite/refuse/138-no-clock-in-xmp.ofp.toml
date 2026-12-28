@@ -1,0 +1,14 @@
+# A reader sees the 1.10 V of EXPO, but not the 1.50 V of XMP
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[profile.xmp]
+vdd_mv = 1500
+[[unknown]]
+at = 709
+bytes = [0, 0]

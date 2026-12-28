@@ -34,7 +34,7 @@ write `py` in place of `python`.
    of timings that also stand on a real stick.
 2. `write` puts both formats on it. It says nothing when all is well.
 3. `read` turns the new card back into text. Open `fast.ofp.toml`: it holds the numbers of the example.
-4. The last one tests the Python tool and ends with `251 of 251 cases passed`. It takes about half a
+4. The last one tests the Python tool and ends with `335 of 335 cases passed`. It takes about half a
    minute, and longer on a busy computer.
 
 They are the same in Bash, PowerShell and the Windows command prompt.
@@ -71,7 +71,7 @@ OFP is not a third format for motherboards to learn. A tool turns it into the tw
 | | |
 | --- | --- |
 | [`SPEC.md`](SPEC.md) | The format, and every byte that it becomes |
-| [`suite/`](suite/) | 251 test cases that any tool can run |
+| [`suite/`](suite/) | 335 test cases that any tool can run |
 | [`ofp.py`](ofp.py) | A readable implementation. Python 3.9 or newer, no packages needed |
 | [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies. It builds for a Cortex-M4 |
 | [`c/`](c/) | A C99 library, also for firmware, and [how to build it](c/README.md) |

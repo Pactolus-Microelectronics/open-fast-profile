@@ -1,0 +1,14 @@
+# With another third letter, a reader doesn't look at the 1.50 V of XMP
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[profile.xmp]
+vdd_mv = 1500
+[[unknown]]
+at = 642
+bytes = [49]

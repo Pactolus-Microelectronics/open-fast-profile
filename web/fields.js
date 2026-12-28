@@ -107,7 +107,7 @@ export class Index {
     this.profiles = [];
     this.formats = { value: '"xmp+expo"' };
     this.pmic = this.pad = this.revision = null;
-    this.unknown = []; // { at, count, lines }
+    this.unknown = []; // { at, from, bytes, values, count, lines }
     this.lines = [];   // for each line: the key that stands there, and where to find its value
     const fresh = () => Object.create(null);
     let table = fresh(), name = '';
@@ -131,7 +131,7 @@ export class Index {
       if (name === '' && key === 'formats') this.formats = { line, value };
       if (name === '[xmp]' && (key === 'pmic' || key === 'pad')) this[key] = { line, value };
       if (name === '[expo]' && key === 'revision') this.revision = { line, value };
-      if (name === '[[unknown]]') { table.lines.push(line); if (key === 'at') table.from = Number(value); else if (key === 'bytes') table.count = numbers(value).length; }
+      if (name === '[[unknown]]') { table.lines.push(line); if (key === 'at') table.from = Number(value); else if (key === 'bytes') { table.values = numbers(value); table.count = table.values.length; } }
     });
   }
   /** Section 3.3: the table of the format, then [[profile]]. */
@@ -163,6 +163,10 @@ export class Index {
   /** The [[unknown]] table that covers this byte, if there is one. The last one wins. */
   carried(byte) {
     return this.unknown.findLast(u => byte >= u.from && byte < u.from + u.count);
+  }
+  /** Does [[unknown]] write a part of this field? Then the keys alone no longer say what the card holds. */
+  touched(f) {
+    return !!(this.carried(f.at) ?? this.carried(f.at + f.len - 1));
   }
   /** All lines that this byte (640 to 959) comes from, the most important one first. */
   linesOf(byte) {

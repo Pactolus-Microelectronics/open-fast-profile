@@ -1,6 +1,6 @@
 //! From the bytes on a card to an OFP file (section 5 of SPEC.md).
 
-use crate::blocks::{AREA, AREA_LEN, base_ok, check, get16, on_checksum, on_voltage};
+use crate::blocks::{AREA, AREA_LEN, also_xmp, base_ok, check, forbidden, get16, on_checksum, on_voltage};
 use crate::error::{Error, ErrorKind as K, Origin, no};
 use crate::keys::{AMD, BOOST, BOTH, FINE, FINE_1, File, INTEL, NAME, Profile, RATE, SKIP, TAA, TCK, VDD, VDDQ, VMC, VPP, XMP_FINE, allowed};
 use crate::print::print;
@@ -11,8 +11,9 @@ use core::fmt::Write;
 /// many bytes had to go into `[[unknown]]`.
 ///
 /// # Errors
-/// Refuses a card that isn't healthy, that has no profile, or that holds a voltage
-/// which OFP can't describe. If `out` has no room for the whole file, the error is
+/// Refuses a card that isn't healthy, that has no profile, or that holds something
+/// which OFP can't describe, such as a voltage of 1.55 V or XMP profile 3. If `out`
+/// has no room for the whole file, the error is
 /// [`ErrorKind::Room`](crate::ErrorKind::Room), and a part of the file is already in `out`.
 pub fn read(card: &[u8], out: &mut dyn Write) -> Result<u16, Error> {
     if !base_ok(card) {
@@ -30,6 +31,9 @@ pub fn read(card: &[u8], out: &mut dyn Write) -> Result<u16, Error> {
     }
     if check(card) != 15 {
         return no(0, K::Card);
+    }
+    if also_xmp(area) {
+        return no(0, K::Ambiguous);
     }
     let mut file = File::new();
     file.formats = u8::from(x) | u8::from(e) << 1;
@@ -68,11 +72,15 @@ pub fn read(card: &[u8], out: &mut dyn Write) -> Result<u16, Error> {
     // Whatever the keys above don't explain is said openly.
     let (mut b, mut o) = ([0; AREA_LEN], [Origin::Empty; AREA_LEN]);
     write_file(&file, card, &mut Pen { b: &mut b, o: &mut o })?;
+    let second = file.writes(AMD, 1);
     let mut unknown = 0;
     for (i, u) in file.unknown.iter_mut().enumerate() {
         if let Some(&v) = area.get(i).filter(|&v| !on_checksum(i) && b.get(i) != Some(v)) {
             if on_voltage(i) {
                 return no(0, K::Voltage);
+            }
+            if forbidden(i, v, e, second) {
+                return no(0, K::Foreign);
             }
             *u = Some(v);
             unknown += 1;

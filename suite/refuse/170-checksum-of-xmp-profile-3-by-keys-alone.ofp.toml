@@ -1,0 +1,11 @@
+# With this trc_ps, the checksum of bytes 832 to 893 is 0, and so are bytes 894 and 895
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[profile.expo]
+trc_ps = 25523

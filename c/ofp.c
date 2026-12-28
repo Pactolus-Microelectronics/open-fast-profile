@@ -9,7 +9,8 @@
  *
  * The reader first notes a value for every key, then asks the writer: it leaves a key out if build()
  * still gives the bytes of the card without it. What build() can't reproduce at all is a byte that no
- * key describes, so it goes into [[unknown]]. This way the reader can't forget a byte.
+ * key describes, so it goes into [[unknown]]. This way the reader can't forget a byte. If section 3.5
+ * forbids that [[unknown]], the card is refused.
  *
  * Short of time? Read the two tables in 1 and 2, then resolve() in 5, build() in 6 and describe()
  * in 8. The rest is a strict text reader (7) and a printer (9).
@@ -262,21 +263,41 @@ static const struct { uint16_t from, size; } blocks[4] = {
     { 640, 62 }, { 704, 62 }, { 768, 62 }, { 832, 126 }
 };
 
-/* Section 3.5: what [[unknown]] must not touch. */
-static const uint16_t voltages[] = { 704, 705, 706, 708, 768, 769, 770, 772,
-                                     842, 843, 844, 882, 883, 884 };
+/* The table of section 3.5. is_forbidden() in 6 adds its conditions. */
 static const uint16_t checksums[] = { 702, 703, 766, 767, 830, 831, 958, 959 };
+static const uint16_t always_forbidden[] = {
+    704, 705, 706, 708, 768, 769, 770, 772, 842, 843, 844, 882, 883, 884, /* voltages */
+    709, 710, 773, 774, 846, 847, 886, 887,                               /* clocks */
+    640, 641, 642, 832, 833, 834, 835                                     /* letters of a format */
+};
+static const uint16_t user_voltages[] = { 896, 897, 898, 900 };
 
 static bool is_one_of(uint32_t position, const uint16_t *list, size_t size)
 {
-    for (size_t i = 0; i < size; i++)
+    for (size_t i = 0; i < size / sizeof *list; i++)
         if (position == list[i])
             return true;
     return false;
 }
 
-static bool is_voltage(uint32_t position) { return is_one_of(position, voltages, 14); }
-static bool is_checksum(uint32_t position) { return is_one_of(position, checksums, 8); }
+static bool is_checksum(uint32_t position)
+{
+    return is_one_of(position, checksums, sizeof checksums);
+}
+
+static bool is_user_voltage(uint32_t position)
+{
+    return is_one_of(position, user_voltages, sizeof user_voltages);
+}
+
+/* Does the header at `from` begin with the letters of its format? */
+static bool has_letters(const uint8_t *from, enum format format)
+{
+    for (size_t i = 0; i < layouts[format].letter_count; i++)
+        if (from[i] != layouts[format].letters[i])
+            return false;
+    return true;
+}
 
 /* Section 4.1. */
 static uint8_t voltage_to_byte(uint32_t mv)
@@ -388,6 +409,23 @@ static bool is_written(const struct settings_file *file, unsigned n, enum format
     return file->wants[format] && n < file->profiles && !(only->has[SKIP] && only->value[SKIP]);
 }
 
+/*
+ * Section 3.5: is an [[unknown]] forbidden to give this value to this byte? The writer and the reader
+ * both ask here, so the reader can't make what the writer refuses. For a user voltage, the whole file
+ * must be known.
+ */
+static bool is_forbidden(const struct settings_file *file, uint32_t position, uint8_t value)
+{
+    if (position == 643)
+        return (value & 4) != 0; /* this bit says that XMP profile 3 exists */
+    if (position >= layouts[FORMAT_EXPO].header && !file->wants[FORMAT_EXPO])
+        return true; /* two more XMP profiles have their place there */
+    if (is_user_voltage(position))
+        return !is_written(file, 1, FORMAT_EXPO);
+    return is_checksum(position)
+           || is_one_of(position, always_forbidden, sizeof always_forbidden);
+}
+
 /* Writes one profile. Its bytes are 0 before, and stay 0 where nothing is stored. */
 static void put_profile(uint8_t *to, enum format format, const struct settings *settings,
                         const uint8_t *card)
@@ -480,6 +518,24 @@ static enum ofp_result build(const struct settings_file *file, const uint8_t *ca
     return OFP_DONE;
 }
 
+/*
+ * Section 3.5: is the EXPO block also an XMP profile that no file names? XMP keeps profile 3 in bytes
+ * 832-895 and a user profile in 896-959, each with its checksum at the end.
+ * This is only about a finished card. build() must not ask it: the reader also builds drafts, whose
+ * [[unknown]] are still missing.
+ */
+static bool holds_another_profile(const uint8_t area[AREA_SIZE])
+{
+    const uint8_t *third = area + IN_AREA(832), *user = area + IN_AREA(896);
+    bool used = false;
+    if (!has_letters(third, FORMAT_EXPO))
+        return false;
+    for (size_t i = 0; i < 62; i++)
+        used = used || user[i] != 0;
+    return checksum(third, 62) == get16(third + 62)
+           || (used && checksum(user, 62) == get16(user + 62));
+}
+
 /* ---- 7. Reading the text (section 3) --------------------------------------------------------- */
 
 struct parser {
@@ -489,6 +545,8 @@ struct parser {
     struct ofp_place place;   /* the current line, and its key as soon as it is known */
     enum table table;         /* where the current line stands */
     size_t table_line;        /* the line of its header */
+    size_t user_voltage_line; /* of the first [[unknown]] that touches one, or 0 */
+    size_t forbidden_line;    /* of the first [[unknown]] that is wrong, or 0; parse() refuses it */
     bool seen_version;
     bool seen_table[TABLE_COUNT];
     bool seen_key[KEY_COUNT]; /* in this table */
@@ -764,11 +822,37 @@ static bool close_table(struct parser *p)
         return fail_table(p, p->seen_key[AT] ? BYTES : AT, OFP_FILE_KEY_MISSING);
     for (size_t i = 0; i < p->list_size; i++) {
         uint32_t position = p->number + (uint32_t)i;
-        if (position >= AREA_END || is_checksum(position) || is_voltage(position))
-            return fail_table(p, AT, OFP_FILE_UNKNOWN);
+        if (is_user_voltage(position)) {
+            if (p->user_voltage_line == 0) /* too early to ask; close_file() does */
+                p->user_voltage_line = p->table_line;
+        } else if (position >= AREA_END || is_forbidden(p->file, position, p->list[i])) {
+            if (p->forbidden_line == 0) /* read on: an earlier one may turn out to be wrong, too */
+                p->forbidden_line = p->table_line;
+            return true;
+        }
         p->file->has_unknown[IN_AREA(position)] = true;
         p->file->unknown[IN_AREA(position)] = p->list[i];
     }
+    return true;
+}
+
+/*
+ * At the end of the file: is it complete? Only now it is known if profile 2 is written in EXPO, because
+ * the second [[profile]], or its "skip", may stand behind an [[unknown]] (section 3.5).
+ */
+static bool close_file(struct parser *p)
+{
+    p->place = (struct ofp_place){ 0, NULL };
+    if (!p->seen_version)
+        return fail(p, OFP_FILE_VERSION);
+    if (p->file->profiles == 0)
+        return fail(p, OFP_FILE_PROFILES);
+    if (!close_table(p))
+        return false;
+    /* All four user voltages have the same rule, and it doesn't ask for the value. */
+    if (p->user_voltage_line != 0 && is_forbidden(p->file, user_voltages[0], 0)
+        && (p->forbidden_line == 0 || p->user_voltage_line < p->forbidden_line))
+        p->forbidden_line = p->user_voltage_line;
     return true;
 }
 
@@ -826,14 +910,11 @@ static enum ofp_result parse(const uint8_t *text, size_t size, struct settings_f
                : *p.at == '['                ? read_header(&p)
                                              : read_key(&p);
     }
-    if (good) {
-        p.place = (struct ofp_place){ 0, NULL };
-        if (!p.seen_version)
-            fail(&p, OFP_FILE_VERSION);
-        else if (file->profiles == 0)
-            fail(&p, OFP_FILE_PROFILES);
-        else
-            close_table(&p);
+    if (good)
+        close_file(&p);
+    if (p.forbidden_line != 0) { /* it stands before any other error, because that one ends the loop */
+        p.table_line = p.forbidden_line;
+        fail_table(&p, AT, OFP_FILE_UNKNOWN);
     }
     *place = p.place;
     return p.why;
@@ -1015,10 +1096,8 @@ static void take_names(const uint8_t *names, uint8_t pad, struct settings_file *
 static bool is_there(const uint8_t *card, unsigned n, enum format format)
 {
     const struct layout *layout = &layouts[format];
-    for (size_t i = 0; i < layout->letter_count; i++)
-        if (card[layout->header + i] != layout->letters[i])
-            return false;
-    return get16(card + layout->profile[n] + layout->tck_at) != 0;
+    return has_letters(card + layout->header, format)
+           && get16(card + layout->profile[n] + layout->tck_at) != 0;
 }
 
 /* Everything of section 5 except the text itself. */
@@ -1077,8 +1156,8 @@ static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
         size_t i = IN_AREA(position);
         if (area[i] == card[position] || is_checksum(position))
             continue;
-        if (is_voltage(position)) /* for example in a profile that isn't there */
-            return OFP_CARD_VOLTAGE;
+        if (is_forbidden(file, position, card[position]))
+            return OFP_CARD_FORBIDDEN; /* for example a voltage of a profile that isn't there */
         file->has_unknown[i] = true;
         file->unknown[i] = card[position];
     }
@@ -1225,13 +1304,15 @@ static void print_file(struct printer *out, const struct settings_file *file)
 
 /* ---- 10. The public functions ---------------------------------------------------------------- */
 
-/* From the text to the 320 bytes. `card` has passed check_card(). */
+/* From the text to the 320 finished bytes. `card` has passed check_card(). */
 static enum ofp_result text_to_area(const uint8_t *text, size_t size, const uint8_t *card,
                                     uint8_t area[AREA_SIZE], struct ofp_place *place)
 {
     struct settings_file file;
     enum ofp_result result = parse(text, size, &file, place);
-    return result == OFP_DONE ? build(&file, card, area, place) : result;
+    if (result == OFP_DONE)
+        result = build(&file, card, area, place);
+    return result == OFP_DONE && holds_another_profile(area) ? OFP_FILE_ANOTHER_PROFILE : result;
 }
 
 enum ofp_result ofp_write(const uint8_t *file, size_t file_size, uint8_t *card, size_t card_size,
@@ -1291,6 +1372,8 @@ enum ofp_result ofp_read(const uint8_t *card, size_t card_size, uint8_t *file, s
         if (checksum(from, blocks[i].size) != get16(from + blocks[i].size))
             return OFP_CARD_PROFILE_CHECKSUM;
     }
+    if (holds_another_profile(card + AREA))
+        return OFP_CARD_ANOTHER_PROFILE;
     result = card_to_text(card, &out);
     if (result == OFP_DONE)
         result = confirm(card, file, out.size);
@@ -1309,6 +1392,10 @@ const char *ofp_explain(enum ofp_result result)
     case OFP_CARD_PROFILE_CHECKSUM: return "a checksum in the profile area of the card is wrong";
     case OFP_CARD_NO_PROFILE: return "the card has no XMP 3.0 or EXPO profile";
     case OFP_CARD_VOLTAGE: return "the card has a voltage that OFP can't describe";
+    case OFP_CARD_FORBIDDEN:
+        return "the card has something that OFP must not describe, for example XMP profile 3";
+    case OFP_CARD_ANOTHER_PROFILE:
+        return "the EXPO bytes of the card would also be another XMP profile";
     case OFP_FILE_VERSION: return "the file must begin with ofp = \"0.1\"";
     case OFP_FILE_FORM: return "this line has a form that OFP doesn't allow";
     case OFP_FILE_COMMENT: return "a comment holds a control character or isn't UTF-8";
@@ -1323,7 +1410,11 @@ const char *ofp_explain(enum ofp_result result)
     case OFP_FILE_RANGE: return "the value isn't allowed for this key";
     case OFP_FILE_TIMING: return "a timing works out to more than 65535";
     case OFP_FILE_SKIPPED: return "a format is left without a profile";
-    case OFP_FILE_UNKNOWN: return "[[unknown]] touches a checksum, a voltage or the end of its area";
+    case OFP_FILE_UNKNOWN:
+        return "this [[unknown]] touches a byte that it must leave alone, see SPEC.md section 3.5";
+    case OFP_FILE_ANOTHER_PROFILE:
+        return "the EXPO bytes would also be another XMP profile, by chance or because of an "
+               "[[unknown]]; another tras_ps in [profile.expo] helps, for example 1 more";
     case OFP_NO_ROOM: return "there is not enough room for the file";
     case OFP_NOT_CONFIRMED: return "internal check failed: the text doesn't give the same card";
     }

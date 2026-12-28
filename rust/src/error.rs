@@ -49,6 +49,13 @@ pub enum ErrorKind {
     Room = 10,
     /// The card holds a voltage that the format doesn't allow.
     Voltage = 11,
+    /// An `[[unknown]]` writes a byte that section 3.5 of the specification forbids.
+    Forbidden = 12,
+    /// The card holds a byte that has no key, and that no `[[unknown]]` may write.
+    Foreign = 13,
+    /// The finished card would hold EXPO and, in the same bytes, an XMP profile that
+    /// the file doesn't name (section 3.5). Another `tras_ps` in `[profile.expo]` helps.
+    Ambiguous = 14,
 }
 
 /// A refusal, with the line of the file (0 if no line is to blame).
@@ -76,6 +83,9 @@ impl fmt::Display for Error {
             ErrorKind::NoProfile => "the card has no XMP profile and no EXPO profile",
             ErrorKind::Room => "there isn't enough room for the file",
             ErrorKind::Voltage => "the card holds a voltage that OFP doesn't allow",
+            ErrorKind::Forbidden => "this [[unknown]] writes a byte that it must not touch",
+            ErrorKind::Foreign => "the card holds something that OFP can't describe, such as XMP profile 3",
+            ErrorKind::Ambiguous => "the bytes of EXPO would also be another XMP profile, with a right checksum",
         })
     }
 }

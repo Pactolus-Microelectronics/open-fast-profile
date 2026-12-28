@@ -1,0 +1,15 @@
+# No voltage, but bytes 896 to 959 have a clock of 333 ps and a right checksum
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[[unknown]]
+at = 894
+bytes = [99, 224]
+[[unknown]]
+at = 901
+bytes = [77, 1]

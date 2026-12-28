@@ -1,0 +1,15 @@
+# Byte 643 switches XMP profile 3 on. It is the EXPO block, and its checksum fits because of bytes 894 and 895
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1250
+[[unknown]]
+at = 643
+bytes = [5]
+[[unknown]]
+at = 894
+bytes = [121, 222]

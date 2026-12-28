@@ -68,12 +68,30 @@ pub fn check(card: &[u8]) -> u8 {
 
 /// [`BLOCKS`] again, but counted from the start of the profile area.
 pub(crate) const SEALED: [(usize, usize); 4] = [(0, 64), (64, 64), (128, 64), (192, 128)];
-/// The voltages in the profile area, so that nobody can hide one in `[[unknown]]`.
+/// The voltages that have a key.
 pub(crate) fn on_voltage(i: usize) -> bool {
     matches!(i, 64..=66 | 68 | 128..=130 | 132 | 202..=204 | 242..=244)
 }
 pub(crate) fn on_checksum(i: usize) -> bool {
     SEALED.iter().any(|&(at, len)| i == at + len - 1 || i == at + len - 2)
+}
+/// The table of section 3.5: must an `[[unknown]]` leave this byte alone, or not give it this value?
+/// `expo` says if the file writes EXPO, and `second` if it writes profile 2 there.
+pub(crate) fn forbidden(i: usize, value: u8, expo: bool, second: bool) -> bool {
+    let clock = matches!(i, 69 | 70 | 133 | 134 | 206 | 207 | 246 | 247);
+    let letter = matches!(i, 0..=2 | 192..=195);
+    let user_voltage = matches!(i, 256..=258 | 260);
+    let third_profile = i == 3 && value & 4 != 0;
+    on_checksum(i) || on_voltage(i) || clock || letter || third_profile || (i >= EXPO - AREA && !expo) || (user_voltage && !second)
+}
+/// The finished card of section 3.5: does it hold EXPO, and would the same bytes also be XMP profile 3 or an XMP user
+/// profile, with a right checksum? `area` is the whole profile area.
+pub(crate) fn also_xmp(area: &[u8]) -> bool {
+    let xmp = |at: usize| {
+        let (block, sum) = (area.get(at..at + 62).unwrap_or(&[]), get16(area, at + 62));
+        block.iter().any(|&b| b != 0) && crc16(block) == sum
+    };
+    area.get(192..196) == Some(b"EXPO") && (xmp(192) || xmp(256))
 }
 /// Is this a DDR5 card of 1,024 bytes with the right base checksum (section 4)?
 pub(crate) fn base_ok(card: &[u8]) -> bool {

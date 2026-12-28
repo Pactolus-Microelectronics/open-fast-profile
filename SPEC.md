@@ -11,13 +11,14 @@ bytes of either one.
 OFP is a small text file that describes the same settings in plain words and numbers. This document
 says exactly how a tool turns that file into the bytes of **both** formats, and how it turns the
 bytes back into a file. Motherboards don't need to change: they read the XMP and EXPO bytes as usual.
+We haven't started a computer with a card made this way yet.
 
 The words *must* and *must not* mark rules. Everything else explains.
 
 ## 2. Words used here
 
 - **Card**: the 1,024 bytes of a DDR5 SPD, the "ID card" of a module. Bytes are counted from 0.
-- **Public half**: bytes 0–639 of the card. JEDEC, the memory standards body, describes them.
+- **Public part**: bytes 0–639 of the card. JEDEC, the memory standards body, describes them.
 - **Profile area**: bytes 640–959 of the card. XMP is in 640–831 and EXPO is in 832–959.
 - **Tick**: one clock cycle of the memory.
 - **ps, ns, mV**: picoseconds, nanoseconds, millivolts.
@@ -32,7 +33,7 @@ it. A tool *must* still refuse every form that isn't listed here. The recommende
 
 ```toml
 # a comment, up to the end of the line
-key = 6000            # a whole number, decimal or hexadecimal (0x1F), 0 to 4294967295
+key = 6000            # a whole number, decimal or hexadecimal (0x1F), 0 to 4294967295, no larger
 key = "text"          # printable ASCII, without " and \
 key = true            # or false
 key = [1, 2, 0x1F]    # a list of whole numbers on one line, 1 to 64 of them
@@ -40,12 +41,13 @@ key = [1, 2, 0x1F]    # a list of whole numbers on one line, 1 to 64 of them
 [[repeated table]]
 ```
 
-- The file is UTF-8 without a byte order mark. Lines end with LF or CR LF.
-- Empty lines are fine. Spaces and tabs may stand at both ends of a line, around `=`, and around the
+- The file is UTF-8 without a byte order mark. Lines end with LF or CR LF; the last
+  line may also end with the file.
+- Empty lines, and lines with only spaces and tabs, are fine. Spaces and tabs may stand at both ends of a line, around `=`, and around the
   brackets and commas of a list, but not inside a table header.
 - A comment may follow any item and may hold any text. Everything else is ASCII.
-- Numbers have no sign, no `_` and no leading zeros. `0x` is lower case; its digits can be either. No
-  comma stands after the last number of a list.
+- Numbers have no sign and no `_`. A decimal number has no leading zeros; after `0x` they are allowed.
+  `0x` is lower case; its digits can be either. No comma stands after the last number of a list.
 
 A complete file can be this short:
 
@@ -94,19 +96,19 @@ One or two of them. The first one is profile 1 in both formats, the second one i
 | `tccd_l_wtr_ps`, `tccd_s_wtr_ps`, `trtp_ps` | finer timings | 1 to 65535 | from the card, bytes 85, 88, 91 |
 | `cl_list` | all CAS latencies that the profile supports, XMP only | list of even numbers, 20 to 98 | only `cl` |
 | `command_rate` | command rate in ticks, XMP only | 0 to 3 | 2 |
-| `boost` | XMP byte 59, a set of switches, XMP only | 0 to 255 | 0 |
+| `boost` | position 59 of an XMP profile (section 4.2), a set of switches, XMP only | 0 to 255 | 0 |
 
-"From the card, byte 40" means the 16-bit number in bytes 40 and 41 of the public half. Only the rule
+"From the card, byte 40" means the 16-bit number in bytes 40 and 41 of the public part. Only the rule
 for `tfaw_ps` uses a single byte, byte 84; it multiplies first and divides once.
 
 - An exact value always wins over ticks. `trcd_ps` wins over `trcd`, for example. The ticks are still
   required.
 - `cl_list` can be in any order, and a repeated number counts once. It doesn't have to contain `cl`.
-- Spaces at the end of a name are part of the name.
+- Spaces at the end of a name are part of the name. A reader can only find them again if `pad` is 0.
 - A value that comes from the card, or from a rule, may be 0, but not more than 65535.
 
 Because some values come from the card, a short file describes a profile **for modules with the same
-public half**. To share a profile for other modules, write all the values out.
+public part**. To share a profile for other modules, write all the values out.
 
 ### 3.3 `[profile.xmp]` and `[profile.expo]`
 
@@ -127,8 +129,8 @@ These two tables take one more key:
 
 In every format that a file asks for, at least one profile must be left.
 
-**A value matters only where it is written.** A required key, or a timing that is too large, is no
-reason to refuse the file if its format isn't asked for, if its profile is skipped, or if `fine` is
+**A value matters only where it is written.** A missing required key, or a timing that a rule works out
+too large, is no reason to refuse the file if its format isn't asked for, if its profile is skipped, or if `fine` is
 false for it. But every value that stands in the file must be allowed, wherever it stands.
 
 ### 3.4 `[xmp]` and `[expo]`
@@ -152,12 +154,40 @@ at = 839        # position on the card, 640 to 959
 bytes = [0x01]  # 1 to 64 bytes, starting there
 ```
 
-These bytes are written after all others, in the order of the file. They must stay inside 640–959.
-They must not touch a checksum (bytes 702, 703, 766, 767, 830, 831, 958 and 959), and they must not
-touch a voltage (bytes 704, 705, 706, 708, 768, 769, 770, 772, 842, 843, 844, 882, 883 and 884). So
-nobody can hide a voltage in this section.
+These bytes are written after all others except the checksums, in the order of the file. They must stay
+inside 640–959. An `[[unknown]]` *must not* touch the bytes in this table, whatever value it gives them:
 
-This also keeps OFP useful when a format gets new fields. A new field is first *unknown*, and gets a
+| Bytes | What they are | Forbidden |
+| --- | --- | --- |
+| 702, 703, 766, 767, 830, 831, 958, 959 | checksums | always |
+| 704, 705, 706, 708, 768, 769, 770, 772, 842, 843, 844, 882, 883, 884 | voltages | always |
+| 709, 710, 773, 774, 846, 847, 886, 887 | clocks, which have the key `tck_ps` | always |
+| 640, 641, 642, 832, 833, 834, 835 | the letters of a format | always |
+| 832–959 | without EXPO, the place of XMP profile 3 and the first user profile | if `formats` doesn't ask for EXPO |
+| 896, 897, 898, 900 | voltages of an XMP user profile | if the file doesn't write profile 2 in EXPO |
+
+It also *must not* give byte 643 a value with bit 2 set (the bit worth 4), because that says that XMP
+profile 3 exists. Each `[[unknown]]` must follow these rules by itself: a later one that writes the same
+byte again doesn't repair it. The last row of the table can only be checked at the end of the file: the second
+`[[profile]]`, or its `skip`, may stand behind the `[[unknown]]`.
+
+**The bytes of EXPO must not also be an XMP profile.** Bytes 832–959 belong to EXPO, but XMP keeps its
+profile 3 and its first user profile in the same place. So when the card holds EXPO (832–835 are its letters),
+a tool *must* refuse to write or read it if
+
+- bytes 894 and 895 are the right checksum (section 4.4) of bytes 832–893, because this would also be XMP
+  profile 3, or
+- bytes 896–957 aren't all 0, and bytes 958 and 959 are their right checksum, because this would also be an
+  XMP user profile.
+
+For this rule only the finished card counts, with every `[[unknown]]` and all checksums in it. Chance alone
+does this to about one file in 30,000 with two profiles in EXPO, and to one in 65,000 with one. Then another
+value for `tras_ps` in `[profile.expo]` almost always helps, for example 1 more.
+
+A tool refuses exactly what the table, the sentence about byte 643 and these two points name. That is no promise that a
+file shows every voltage of a card: a byte that nobody has explained yet can stand in an `[[unknown]]` too.
+
+An `[[unknown]]` also keeps OFP useful when a format gets new fields. A new field is first *unknown*, and gets a
 name in a later version of this document.
 
 ### 3.6 `[evidence]`
@@ -167,7 +197,7 @@ Optional, at most once. It says where the numbers come from. It never changes a 
 | Key | Meaning |
 | --- | --- |
 | `kind` | must be present: `"label"` (the box), `"report"` (a maker's public report), `"card"` (read from a module) or `"measured"` (tested) |
-| `by`, `date`, `source`, `note` | free text |
+| `by`, `date`, `source`, `note` | any text of the form in section 3, so printable ASCII. Other letters can stand in a comment |
 
 ## 4. Writing a card
 
@@ -275,6 +305,9 @@ A tool *must* refuse to read
 - a card with a wrong checksum in any of the four blocks, also in a block that isn't used
 - a card without a profile
 - a card with a voltage that the keys can't describe, for example 1.55 V
+- a card that only an `[[unknown]]` forbidden by section 3.5 could describe, for example one with XMP profile 3.
+  So a card with the letters of a format but no profile in that format can't be read
+- a card with EXPO whose bytes would also be another XMP profile (the last rule of section 3.5)
 
 There are many ways to write the same settings down, so this document doesn't demand one exact text.
 It demands one result: **writing the file back to the same card must give the same 320 bytes.**
@@ -290,7 +323,7 @@ have, `skip` says so.
 
 ## 6. What a tool must refuse
 
-- another version than `"0.1"`, or a file in which anything stands before `ofp`
+- another version than `"0.1"`, or a file in which a key or a table stands before `ofp`
 - a key, a table or a form that this document doesn't describe
 - the same key twice in one table, or a table twice that may appear once
 - `[profile.xmp]` or `[profile.expo]` before the first `[[profile]]`
@@ -298,7 +331,8 @@ have, `skip` says so.
 - a required key that is missing where it is written (section 3.3)
 - a value of the wrong kind, such as `1` for `true`, or outside its range
 - a timing that a rule works out to more than 65535, where it is written (section 3.3)
-- an `[[unknown]]` without `at` or `bytes`, outside 640–959, on a checksum or on a voltage
+- an `[[unknown]]` without `at` or `bytes`, outside 640–959, or with a byte or a value that section 3.5 forbids
+- a file whose finished card would hold EXPO bytes that are also another XMP profile (section 3.5)
 - an `[evidence]` without `kind`
 
 ## 7. Safety
@@ -306,16 +340,17 @@ have, `skip` says so.
 - OFP describes settings. It doesn't promise that they are stable on a given module or computer.
 - A tool that writes to a real module *must* save the old card first, *must* read the card back after
   writing, and *must not* touch bytes 0–639.
-- The voltage limits here (1.50 V for `vdd_mv`, `vddq_mv` and `vmc_mv`) are a precaution of this
+- The voltage limits here (1.50 V for `vdd_mv`, `vddq_mv` and `vmc_mv`, 2.10 V for `vpp_mv`) are a precaution of this
   document, not a promise. Memory that is made for less can be damaged by less.
 
 ## 8. What is not covered yet
 
 - XMP profile 3 and the two user profiles. On a card with EXPO, the EXPO block takes the place of
-  profile 3.
+  profile 3 and the first user profile. The second one is in 960–1023, where a tool changes nothing.
 - The fields that EXPO 1.2 added in 2026. We have no card with EXPO 1.2.
 - Registered modules (RDIMM), and modules with their own clock chip (CUDIMM).
-- The meaning of XMP header positions 7–9 and of `boost`.
+- The meaning of XMP header positions 7–9 and of `boost`, and of bits 1 and 5 in position 5 of EXPO.
+  A tool writes them as section 4 says, because the cards that we read have them like that.
 
 ## 9. Conforming
 

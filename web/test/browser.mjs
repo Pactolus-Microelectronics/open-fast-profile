@@ -17,11 +17,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { toHash } from '../link.js';
 import { load } from '../ofp.js';
-import { attacks, userProfile } from './attacks.mjs';
+import { attacks, crc, refused, userProfile } from './attacks.mjs';
 import { browser as launch, serve } from './serve.mjs';
 
 const root = fileURLToPath(new URL('../../', import.meta.url)), folder = mkdtempSync(join(tmpdir(), 'ofp-'));
-const file = (name, content) => { const p = join(folder, name); writeFileSync(p, content); return p; };
+/** Writes a file into a folder of its own, because cases run at the same time and some use the same name. */
+const file = (name, content) => { const p = join(mkdtempSync(join(folder, 'f-')), name); writeFileSync(p, content); return p; };
 const hexCard = name => Buffer.from(readFileSync(join(root, name), 'utf8').replace(/^#.*$/gm, '').replace(/\s/g, ''), 'hex');
 const example = readFileSync(join(root, 'examples/ddr5-6000-cl38.ofp.toml'), 'utf8'), cardA = hexCard('suite/card-a.hex');
 /** What ofp.py makes from a file and a card. */
@@ -47,6 +48,9 @@ const windows = (problems, contexts) => async (hash = '', { early, ...options } 
   contexts.push(context);
   const page = await context.newPage();
   page.setDefaultTimeout(15_000);
+  // The page puts several lines at once into the text a moment later (see `beforeinput` in app.js). So wait for this moment.
+  const fill = page.fill.bind(page);
+  page.fill = async (...what) => { await fill(...what); await page.evaluate(() => new Promise(done => setTimeout(done, 0))); };
   page.on('request', r => requests.push(r.url()));
   page.on('pageerror', e => problems.push(e.message));
   page.on('console', m => { if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text()); });
@@ -82,8 +86,10 @@ async function download(page, button) {
 /* Save card and the voltages. This judge knows only boxes, and not how the page looks at its own lines. */
 const phone = { viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true };
 const stick = (mv, more = '') => `[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = ${mv}\n${more}`;
-/** Seven lines, and the high voltage stands in the last one of them. */
-const crowded = 'ofp = "0.1"\n' + stick(1100, 'vpp_mv = 1850\nvmc_mv = 1150\n') + stick(1100) + '[profile.expo]\nvdd_mv = 1500\nvpp_mv = 2100\n[[unknown]]\nat = 643\nbytes = [7]\n[[unknown]]\nat = 896\nbytes = [0x30, 0x22, 0x22, 0, 0x22]\n';
+/** Seven lines on a card with a user profile behind the 320 bytes. The high voltage of the file stands in the last but one. */
+const crowded = 'ofp = "0.1"\n' + stick(1100, 'vpp_mv = 1850\nvmc_mv = 1150\n') + stick(1100) + '[profile.expo]\nvdd_mv = 1500\nvpp_mv = 2100\n[[unknown]]\nat = 896\nbytes = [0x30, 0x22, 0x22, 0, 0x22]\n';
+/** Card B with these user profiles of XMP on it. */
+const withUsers = (...places) => { const card = hexCard('suite/card-b.hex'); for (const at of places) card.set(userProfile(), at); return card; };
 const calm = 'ofp = "0.1"\n' + stick(1100), evil = 'ofp = "0.1"\n' + stick(1500, 'vpp_mv = 2100\n');
 /** Every voltage with its line, and whether it is inside the window and above the panel. */
 const lines = page => page.locator('#facts .volt').evaluateAll(all => {
@@ -111,9 +117,9 @@ async function saveCard(page, press = () => page.click('#savecard')) {
   assert.fail('twelve presses, and nothing is saved');
 }
 /** A window with a file from a link, written on the reader's own stick. */
-async function onOwnStick(open, linked, options = phone) {
+async function onOwnStick(open, linked, options = phone, card = hexCard('suite/card-b.hex')) {
   const page = await open(toHash(linked), options);
-  await choose(page, file('mystick.bin', tool(calm, hexCard('suite/card-b.hex'))));
+  await choose(page, file('mystick.bin', tool(calm, card)));
   await page.click('#undo');
   assert.equal(await text(page), linked);
   return page;
@@ -198,7 +204,7 @@ const cases = {
     assert.ok(note.x + note.width <= paper.width, 'and inside the paper');
     assert.deepEqual(await bytes(page), before);
     assert.match(await page.textContent('#state'), /^Old bytes.*Fix line 7/);
-    assert.match(await page.textContent('#readout'), /still show the last file that was right/, 'a phone shows this panel, and not the board');
+    assert.match(await page.textContent('#readout'), /still show the last file that worked/, 'a phone shows this panel, and not the board');
     assert.ok(await page.isDisabled('#savecard'));
     assert.equal(await page.getAttribute('#file', 'aria-invalid'), 'true');
     await page.waitForFunction(() => document.getElementById('live').textContent.startsWith('Line 7: cl must be'));
@@ -208,6 +214,29 @@ const cases = {
     assert.match(await page.textContent('#state'), /^Written on/);
     await type(page, 'tras = 78', 9, '');
     assert.equal(await page.textContent('#note'), 'This profile still needs tras.');
+  },
+
+  async 'a wrong line on a phone keeps its whole number, and the old board its ground'(open) {
+    for (const [colorScheme, size] of [['light', phone], ['dark', phone], ['light', {}]]) {
+      const page = await open('', { ...size, colorScheme }), ground = () => page.locator('#grids').evaluate(g => { for (; g; g = g.parentElement) { const c = getComputedStyle(g).backgroundColor; if (c !== 'rgba(0, 0, 0, 0)') return c; } });
+      const before = await ground();
+      for (const line of [9, 29, 129, 1129]) {
+        await page.fill('#file', example.split('\n').slice(0, 4).join('\n') + '\n'.repeat(line - 4) + 'x = 1\n');
+        // The number is drawn in front of the line. It must end on its red ground, before the text starts.
+        const room = await page.locator('.ln.wrong').evaluate(l => {
+          const s = getComputedStyle(l, '::before'), probe = document.createElement('span'), text = l.firstElementChild.getBoundingClientRect().left - l.getBoundingClientRect().left;
+          Object.assign(probe.style, { position: 'absolute', whiteSpace: 'pre', fontFamily: s.fontFamily, fontSize: s.fontSize, fontWeight: s.fontWeight }); probe.textContent = s.content.replace(/^"|"( attr.*)?$/g, '') + (/attr/.test(s.content) ? l.dataset.n : '');
+          l.append(probe); const width = probe.getBoundingClientRect().width; probe.remove();
+          return { says: probe.textContent, number: width, red: parseFloat(s.width) - parseFloat(s.paddingLeft) - parseFloat(s.paddingRight), end: parseFloat(s.width), rows: Math.round(parseFloat(s.height) / parseFloat(s.lineHeight)), text };
+        });
+        assert.ok(room.says.includes(line), `${JSON.stringify(room)} names line ${line}`);
+        assert.ok(room.number <= room.red + .5, `line ${line}: the number fits on its red ground: ${JSON.stringify(room)}`);
+        assert.equal(room.rows, 1, `line ${line}: the number stands in one row`);
+        assert.ok(room.end <= room.text, `line ${line}: and doesn't cover the text: ${JSON.stringify(room)}`);
+      }
+      assert.equal(await ground(), before, `the old bytes stand on the same ground, ${colorScheme}`);
+      await page.context().close();
+    }
   },
 
   async 'a share link opens the same file in a new window'(open) {
@@ -501,7 +530,7 @@ const cases = {
   },
 
   async 'every hidden voltage is on the first screen'(open) {
-    const all = attacks(t => tool(t)), go = async (page, t) => { await page.evaluate(h => { location.hash = h; }, toHash(t)); await page.waitForFunction(x => document.getElementById('file').value === x, t); };
+    const all = attacks(), go = async (page, t) => { await page.evaluate(h => { location.hash = h; }, toHash(t)); await page.waitForFunction(x => document.getElementById('file').value === x, t); };
     /** The box of these lines is on the screen, and nothing stands in front of it. */
     const seen = async (page, what) => {
       const [box, panel, size] = [await page.locator('#facts').boundingBox(), await page.locator('#readout').boundingBox(), page.viewportSize()];
@@ -521,12 +550,23 @@ const cases = {
       await seen(page, name);
       await right(page, tool(t));
     }
-    // The most lines that a file can have: two high profiles in both formats, and two more that OFP doesn't know.
+    // Most ways to hide a voltage are refused. Then no byte is there, and the panel says why.
+    for (const [name, [t, { says }]] of Object.entries(refused(t => tool(t)))) {
+      await go(page, t);
+      assert.match(await page.textContent('#facts'), /^No bytes yet/, name);
+      assert.doesNotMatch(await page.textContent('#facts'), /\d V/, name);
+      assert.match(await page.textContent('#words'), says, name);
+      assert.ok(await page.isDisabled('#savecard'), name);
+      await go(page, calm.replace('6000', '6200')); // the next one starts from a file that works
+      await page.reload(); await page.waitForSelector('html.ready');
+    }
+    // The most lines: two high profiles in both formats, one that [[unknown]] writes, and one that the reader's own card keeps.
     const high = 'speed = 12600\ncl = 40\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1500\nvpp_mv = 2100\nvmc_mv = 1500\n';
-    const most = `ofp = "0.1"\n[[profile]]\n${high}[[profile]]\n${high}[[unknown]]\nat = 643\nbytes = [7]\n[[unknown]]\nat = 896\nbytes = [0x35, 0x42, 0x42, 0, 0x42]\n`;
+    const most = `ofp = "0.1"\n[[profile]]\n${high}[[profile]]\n${high}[[unknown]]\nat = 896\nbytes = [0x35, 0x42, 0x42, 0, 0x42]\n`;
     for (const size of [phone, { viewport: { width: 390, height: 844 } }, { viewport: { width: 1440, height: 810 } }, { viewport: { width: 1366, height: 657 } }, { viewport: { width: 1024, height: 768 } }]) {
-      const page = await open(toHash(most), size);
+      const page = await onOwnStick(open, most, size, withUsers(960));
       assert.equal(await page.locator('#facts li').count(), 7);
+      await page.evaluate(() => scrollTo(0, 0));
       await seen(page, 'the most lines');
       await page.context().close();
     }
@@ -564,11 +604,15 @@ const cases = {
   },
 
   async 'a voltage in XMP profile 3 isn\'t passed over in silence'(open) {
-    // OFP has no words for this profile, but [[unknown]] can write it: 2.55 V at 833 and 834.
+    // OFP has no words for this profile, so [[unknown]] must not write it: 2.55 V at 833 and 834.
     const page = await open(toHash('ofp = "0.1"\nformats = "xmp"\n[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1100\n[[unknown]]\nat = 643\nbytes = [5]\n[[unknown]]\nat = 832\nbytes = [0x30, 0x3F, 0x3F, 0, 0x22, 0x4D, 1]\n'), { viewport: { width: 390, height: 664 } });
-    assert.match(await page.textContent('#facts'), /XMP 3 is switched on in byte 643, and its bytes hold VDD 2\.55 V, VDDQ 2\.55 V/);
-    assert.match(await page.textContent('#facts'), /\[\[unknown\]\] writes 8 of the 320 bytes/);
-    assert.match(await page.textContent('#facts'), /Standard DDR5: 1\.10 V/);
+    const why = /Byte 643 must not be 5\. The bit worth 4 says that XMP profile 3 is there/;
+    assert.match(await page.textContent('#note'), why);
+    assert.match(await page.textContent('#words'), why, 'also in the panel, which is always on the screen of a phone');
+    assert.match(await page.textContent('#facts'), /^No bytes yet, so there is no voltage to show\.$/);
+    // Without its first [[unknown]], the second one is refused for itself.
+    await page.fill('#file', (await text(page)).replace('[[unknown]]\nat = 643\nbytes = [5]\n', ''));
+    assert.match(await page.textContent('#note'), /doesn't ask for EXPO\. Then byte 832 belongs to XMP profile 3/);
     const [box, panel] = [await page.locator('#facts').boundingBox(), await page.locator('#readout').boundingBox()];
     assert.ok(box.y + box.height <= panel.y && box.x + box.width <= 390);
     await page.fill('#file', example.replace('ofp = "0.1"', 'ofp = "0.1"\nformats = "xmp"'));
@@ -580,23 +624,28 @@ const cases = {
     const lost = 'Your card has an XMP user profile in bytes 896 to 959. The new card loses it.';
     const all = page => page.locator('#facts li').allTextContents();
     // Bytes 960 to 1023 aren't part of the 320 bytes, but the new card keeps them. So its voltages count.
-    const behind = Buffer.from(cardA), both = Buffer.from(python('formats = "xmp"\n'.replace(/^/, 'ofp = "0.1"\n') + stick(1100)));
-    behind.set(userProfile(), 960); both.set(userProfile(), 896); both.set(userProfile(), 960);
+    const behind = Buffer.from(cardA), both = Buffer.from(cardA), beside = Buffer.from(python('formats = "xmp"\n'.replace(/^/, 'ofp = "0.1"\n') + stick(1100)));
+    behind.set(userProfile(), 960); both.set(userProfile(), 896); both.set(userProfile(), 960); beside.set(userProfile(), 896);
     const page = await open(toHash(calm));
     await choose(page, file('behind.bin', behind));
     assert.match(await status(page), /^behind\.bin has no fast profile that OFP can read, but bytes 640 to 1023 aren't empty\./);
     assert.deepEqual((await all(page)).slice(0, 1), [line(960, 1023)]);
     assert.match(await page.textContent('#facts'), /Standard DDR5: 1\.10 V/);
     assert.ok(!(await all(page)).includes(lost), 'nothing is lost here');
-    // Its own file keeps the profile at 896. The file from the link writes EXPO over it.
+    // Beside an XMP profile, OFP can't describe a user profile. The page says so, and nothing changes.
+    await choose(page, file('beside.bin', beside));
+    assert.equal(await status(page), 'beside.bin: This card holds an XMP user profile in bytes 896 to 959, where EXPO would be. This version of OFP can\'t describe such a card yet: see section 8 of SPEC.md. Nothing has changed.');
+    assert.equal(await page.textContent('#state'), 'Written on behind.bin');
+    // The file from the link writes EXPO over the user profile at 896.
     await choose(page, file('both.bin', both));
-    assert.deepEqual((await all(page)).slice(0, 2), [line(896, 959), line(960, 1023)]);
-    assert.ok(!(await all(page)).includes(lost));
-    await page.click('#undo');
     assert.equal(await text(page), calm);
     assert.deepEqual((await all(page)).slice(0, 2), [lost, line(960, 1023)]);
     const { body } = await saveCard(page);
     assert.deepEqual(body, tool(calm, both));
+    // A file can write the same user profile again, over a second EXPO profile. Its last two bytes are the checksum of EXPO then.
+    await goTo(page, 'ofp = "0.1"\n' + stick(1100) + stick(1100) + `[[unknown]]\nat = 896\nbytes = [${[...userProfile().subarray(0, 62)].join(', ')}]\n`);
+    assert.deepEqual((await all(page)).slice(0, 3), [lost, line(896, 959), line(960, 1023)]);
+    await goTo(page, calm);
     // An erased card and the numbers of card B aren't profiles.
     const erased = Buffer.from(cardA); erased.fill(255, 640);
     for (const card of [erased, hexCard('suite/card-b.hex')]) {
@@ -607,10 +656,11 @@ const cases = {
 
   async 'stacked accents stay inside the panel and the message'(open) {
     // The same page twice, once with 60 accents on one letter. Outside of the line itself, no point may differ.
-    for (const line of ['cl = 38 # a', 'cl = 38 a']) {
+    // The message about a table that OFP doesn't know repeats the letters of the file, so there they reach the panel.
+    for (const line of ['cl = 38 # a…', 'cl = 38 a…', '[a…]']) {
       const shots = [];
       for (const accents of ['', '\u0301'.repeat(60)]) {
-        const page = await open(toHash(example.replace('cl = 38', line + accents)), { viewport: { width: 1366, height: 657 }, reducedMotion: 'reduce' }), panel = await page.locator('#readout').boundingBox();
+        const page = await open(toHash(example.replace('cl = 38', line.replace('…', accents))), { viewport: { width: 1366, height: 657 }, reducedMotion: 'reduce' }), panel = await page.locator('#readout').boundingBox();
         // Fonts and copper can come late on a busy computer, so wait until two pictures in a row are the same.
         const shoot = () => page.screenshot({ clip: { x: panel.x, y: 0, width: panel.width, height: panel.y } });
         let shot = await shoot();
@@ -618,7 +668,16 @@ const cases = {
         shots.push(shot);
         for (const s of ['#words .main', '#note']) assert.equal(await page.locator(s).evaluate(e => getComputedStyle(e).overflowY), 'clip');
       }
-      assert.ok(shots[0].equals(shots[1]), `the board looks the same behind ${line}`);
+      // The graphics of a browser round the same point up or down from time to time. One step of 255 is that, and an accent is many.
+      const blank = await (await open()).context().newPage(), far = await blank.evaluate(async shots => {
+        const [a, b] = await Promise.all(shots.map(async s => {
+          const i = new Image(); i.src = 'data:image/png;base64,' + s; await i.decode();
+          const c = new OffscreenCanvas(i.width, i.height).getContext('2d'); c.drawImage(i, 0, 0);
+          return c.getImageData(0, 0, i.width, i.height).data;
+        }));
+        return a.length === b.length ? a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0) : 255;
+      }, shots.map(s => s.toString('base64')));
+      assert.ok(far <= 1, `the board looks the same behind ${line}, but one point differs by ${far} of 255`);
     }
   },
 
@@ -747,7 +806,8 @@ const cases = {
   },
 
   async 'voltages first: a phone on its side, where the panel covers them'(open) {
-    const page = await onOwnStick(open, crowded, { ...phone, viewport: { width: 844, height: 340 } });
+    const page = await onOwnStick(open, crowded, { ...phone, viewport: { width: 844, height: 340 } }, withUsers(960));
+    assert.equal(await page.locator('#facts li').count(), 7);
     await page.evaluate(() => scrollTo(0, 0));
     assert.equal((await saveCard(page)).presses, 2, 'all missing lines fit on the screen, so the page asks once');
   },
@@ -773,8 +833,11 @@ const cases = {
   },
 
   async 'voltages first: a screen that is too small for them'(open) {
-    // A page at 400 percent on a small laptop. The browser itself then shows the lines, and nothing can cover that.
-    const page = await onOwnStick(open, crowded, { viewport: { width: 342, height: 164 } }), answers = [false, true], asked = [];
+    // A window of 1280 by 360 at 400 percent. The line about bytes 960 to 1023 never fits above the panel there.
+    // The browser itself then shows the lines, and nothing can cover that.
+    const page = await onOwnStick(open, crowded, { viewport: { width: 320, height: 90 } }, withUsers(960)), answers = [false, true], asked = [];
+    const [tall, free] = await page.evaluate(() => [Math.max(...[...document.querySelectorAll('#facts li')].map(l => l.offsetHeight)), innerHeight - document.getElementById('readout').offsetHeight]);
+    assert.ok(tall > free, `one line is higher than the free part of the window: ${tall} and ${free}`);
     page.removeAllListeners('dialog');
     page.on('dialog', d => { asked.push(d.message()); return answers.shift() ? d.accept() : d.dismiss(); });
     let saved = 0;
@@ -1088,12 +1151,16 @@ const cases = {
         assert.deepEqual(odd, [], f);
       }
     }
+    await page.click('#example'); // back to card A, because some files are refused only on this card
     for (const [f, raw] of folder('refuse')) {
       const t = raw.toString(), utf8 = Buffer.from(t).equals(raw);
       if (utf8 && t) await show(t); else await choose(page, file(f, raw));
       if (!utf8 || !t) { assert.ok(await status(page), `${f} gets a sentence`); continue; }
       assert.match(await page.textContent('#facts'), /No bytes yet/, f);
-      assert.equal(await page.locator('.ln.bad, .ln.wrong').count(), 1, `${f}: one line is marked`);
+      // With line 0 no line is to blame. Then none is marked, and the panel must say why the file is refused.
+      const { line } = module.write(raw, cardA);
+      assert.deepEqual(await page.locator('.ln.wrong').evaluateAll(all => all.map(l => [...l.parentElement.children].indexOf(l) + 1)), line ? [line] : [], `${f}: the right line is marked`);
+      if (!line) assert.match(await page.textContent('#words'), /no line is wrong.*almost always helps/, f);
       assert.ok(await page.isDisabled('#savecard'), f);
     }
   },
@@ -1134,7 +1201,10 @@ const cases = {
 
   async 'sentence: a card that only looks empty'(open) {
     // Both profiles look absent, but their bytes hold 1.50 V. "No fast profile yet" would hide that.
-    const card = tool(attacks(t => tool(t))['no clock in both formats'][0]), page = await open();
+    // No file can write such a card, so it is made here: a normal one, then no clocks, then new checksums.
+    const card = tool('ofp = "0.1"\n' + stick(1500)), page = await open();
+    card.fill(0, 709, 711); card.fill(0, 846, 848);
+    for (const [from, to] of [[704, 766], [832, 958]]) card.writeUInt16LE(crc(card.subarray(from, to)), to);
     await choose(page, file('quiet.bin', card));
     assert.match(await status(page), /^quiet\.bin has no fast profile that OFP can read, but bytes 640 to 1023 aren't empty\. The example stays, and is written on this card now\.$/);
     await right(page, tool(example, card));
@@ -1346,6 +1416,62 @@ const cases = {
     await is(/finer timings/, 'vdd_mv = 1250', 'vdd_mv = 1250\nfine = false\ntrtp_ps = 7000', 'trtp_ps = 7000');
     await is(/\[\[unknown\]\]/, 'vdd_mv = 1250', 'vdd_mv = 1250\nboost = 7\n[[unknown]]\nat = 763\nbytes = [9]', 'boost = 7');
     assert.deepEqual(bad, []);
+  },
+  async 'sentence: an [[unknown]] on a byte that it must not write'(open) {
+    const page = await open('', phone), before = await bytes(page), three = { 'at = 705\nbytes = [0x30]': /^Byte 705 holds a voltage, vdd_mv of XMP profile 1\. .*Write vdd_mv in \[profile\.xmp\] instead\.$/, 'at = 958\nbytes = [1]': /^Byte 958 is part of a checksum\. .*leave this byte out\.$/,
+      'at = 839\nbytes = [1, 2, 3, 0x30, 0x30, 0x30, 4]': /^Byte 842 holds a voltage, vdd_mv of EXPO profile 1\..*The bytes behind it need another \[\[unknown\]\]\.$/ };
+    for (const [lines, says] of Object.entries(three)) {
+      const t = `${example}\n[[unknown]]\n${lines}\n`, line = t.split('\n').indexOf('[[unknown]]') + 1;
+      await page.fill('#file', t);
+      assert.match(await page.textContent('#note'), says);
+      assert.deepEqual(await page.locator('.ln').evaluateAll(all => all.flatMap((l, i) => l.classList.contains('wrong') ? [i + 1] : [])), [line], 'the line of the table is marked');
+      const note = await page.locator('#note').boundingBox(), paper = await page.locator('#paper').boundingBox();
+      assert.ok(note.x >= 0 && note.x + note.width <= 390 && note.y + note.height <= paper.y + paper.height + 1, `the whole sentence stands on the paper: ${JSON.stringify([note, paper])}`);
+      assert.deepEqual(await bytes(page), before);
+      assert.match(await page.textContent('#state'), new RegExp(`^Old bytes.*Fix line ${line} to renew them`));
+      await page.waitForFunction(n => document.getElementById('live').textContent.startsWith(`Line ${n}: Byte `), line);
+    }
+  },
+  async 'sentence: a file that is refused by chance blames nobody'(open) {
+    // An ordinary file, with nothing special in it. Its EXPO bytes happen to be a right XMP profile too.
+    const t = refused(x => tool(x))['an ordinary file with one profile, by chance'][0], page = await open('', phone), words = () => page.textContent('#words');
+    await page.fill('#file', t.replace('tras = 84', 'tras = 8'));
+    const before = await bytes(page);
+    await type(page, 'tras = 8', 0, '4');
+    assert.match(await words(), /^This file needs one small change.*no line is wrong\. Another value for tras_ps in \[profile\.expo\] almost always helps, for example 1 more: tras_ps = 24697\. Both formats still show the last file that worked\.$/);
+    assert.equal(await page.locator('.ln.wrong').count(), 0);
+    assert.ok(await page.isHidden('#note'));
+    assert.deepEqual(await bytes(page), before);
+    assert.equal(await page.textContent('#state'), 'Old bytes They belong to the last file that worked.');
+    await page.waitForFunction(() => /^On this card, the EXPO bytes of the file.*no line is wrong/.test(document.getElementById('live').textContent));
+    const panel = await page.locator('#readout').evaluate(r => ({ hidden: r.scrollHeight - r.clientHeight, share: r.getBoundingClientRect().height / innerHeight }));
+    assert.ok(panel.hidden < 2 && panel.share < .6, `the panel shows all of it, and leaves room for the file: ${JSON.stringify(panel)}`);
+    // Whoever looks at a byte still finds the reason.
+    await page.click('.cell[data-at="705"]');
+    await page.click('#words .go:has-text("Why these bytes are old")');
+    assert.match(await words(), /^This file needs one small change/);
+    // And the advice is right.
+    await page.fill('#file', t + '[profile.expo]\ntras_ps = 24697\n');
+    await right(page, python(t + '[profile.expo]\ntras_ps = 24697\n'));
+    await page.waitForFunction(() => document.getElementById('live').textContent === 'The file works again.');
+    // It depends on the card too. This healthy card without a profile differs from card A only in two refresh times, and
+    // there the example is refused by chance. The reader can still open it.
+    const rare = Buffer.from(cardA), other = await open('', phone); rare[42] = 181; rare[44] = 8; rare[46] = 0; rare.writeUInt16LE(crc(rare.subarray(0, 510)), 510);
+    await choose(other, file('rare.bin', rare));
+    assert.equal(await status(other), 'rare.bin has no fast profile yet. The example stays.', 'and it doesn\'t say that the example is written on it');
+    assert.match(await other.textContent('#words'), /^This file needs one small change/);
+    await other.fill('#file', example.replace('vdd_mv = 1250', 'vdd_mv = 1200'));
+    assert.deepEqual((await saveCard(other)).body, python(example.replace('vdd_mv = 1250', 'vdd_mv = 1200'), rare));
+  },
+  async 'sentence: a card that OFP can\'t describe yet isn\'t damaged'(open) {
+    const page = await open('', phone), all = readdirSync(join(root, 'suite/read')).filter(f => /^refuse-(4[1-9]|5\d)-/.test(f));
+    assert.equal(all.length, 11);
+    for (const f of all) {
+      await choose(page, file('mystick.bin', hexCard('suite/read/' + f)));
+      assert.match(await status(page), /^mystick\.bin: (This card|Bytes? \d+).*(describe|Nobody can tell).* Nothing has changed\.$/, f);
+      assert.doesNotMatch(await status(page), /damaged|wrong|fix/, f);
+      assert.equal(await text(page), example, f);
+    }
   },
   async 'sentence: a card with unexplained bytes'(open) {
     const page = await open();

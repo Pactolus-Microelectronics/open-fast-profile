@@ -1,0 +1,18 @@
+ofp = "0.1"
+formats = "expo"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+[profile.expo]
+fine = false
+trc_ps = 24233
+twr_ps = 30000
+trfc1_ns = 295
+trfc2_ns = 160
+trfcsb_ns = 130

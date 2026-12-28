@@ -1,0 +1,23 @@
+ofp = "0.1"
+formats = "expo"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+
+[[unknown]]
+at = 643
+bytes = [0x03, 0x5A]
+
+[[unknown]]
+at = 711
+bytes = [0x5B]
+
+[[unknown]]
+at = 829
+bytes = [0x5C]

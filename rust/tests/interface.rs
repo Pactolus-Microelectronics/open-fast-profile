@@ -25,8 +25,8 @@ fn numbers() {
     assert_eq!(Origin::default(), Empty);
 
     use ErrorKind as K;
-    let kinds = [K::Card, K::Version, K::Form, K::Name, K::Twice, K::Value, K::Missing, K::Profiles, K::NoProfile, K::Room, K::Voltage];
-    assert_eq!(kinds.map(|k| k as u8), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]);
+    let kinds = [K::Card, K::Version, K::Form, K::Name, K::Twice, K::Value, K::Missing, K::Profiles, K::NoProfile, K::Room, K::Voltage, K::Forbidden, K::Foreign, K::Ambiguous];
+    assert_eq!(kinds.map(|k| k as u8), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14]);
 }
 
 #[test]

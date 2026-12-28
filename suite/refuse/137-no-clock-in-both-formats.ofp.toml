@@ -1,0 +1,15 @@
+# With a clock of 0, a reader takes both profiles for absent, but their 1.50 V are on the card
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1500
+[[unknown]]
+at = 709
+bytes = [0, 0]
+[[unknown]]
+at = 846
+bytes = [0, 0]

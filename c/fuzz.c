@@ -7,7 +7,7 @@
  * It looks for crashes, best with the sanitizers of the compiler, and it checks these promises:
  *   1. a refusal leaves the card unchanged;
  *   2. a write leaves bytes 0-639 and 960-1023 unchanged, and all four checksums are right;
- *   3. a card that was written from a file without [[unknown]] can be read;
+ *   3. every card that was written can be read, whatever [[unknown]] stands in the file;
  *   4. what ofp_read() makes gives the same 320 bytes again;
  *   5. ofp_read() refuses a card only for a reason in SPEC.md section 5.
  * Every input sits in a block of memory of exactly its size, so the address sanitizer sees a read
@@ -99,33 +99,66 @@ static int voltage_fits(uint8_t byte, unsigned low, unsigned high)
     return 0;
 }
 
-/* Section 5, only from its words: must this card be readable? */
+static int all_zero(const uint8_t *card, unsigned from, unsigned to)
+{
+    while (from <= to && card[from] == 0)
+        from++;
+    return from > to;
+}
+
+/* Like block_is_right(), for the two XMP profiles that would share their place with EXPO. */
+static int is_xmp_block(const uint8_t *from)
+{
+    unsigned crc = crc16(from, 62);
+    return from[62] == (crc & 0xFFu) && from[63] == crc >> 8;
+}
+
+/* Sections 3.5 and 5, only from their words: must this card be readable? */
 static int must_be_readable(const uint8_t *card)
 {
-    int found = 0, voltages = 1;
+    int xmp = memcmp(card + 640, "\x0C\x4A\x30", 3) == 0, expo = memcmp(card + 832, "EXPO", 4) == 0;
+    int xmp_profiles = 0, expo_profiles = 0, second_expo = 0;
+
     if (card[2] != 0x12)
         return 0;
     for (int i = 0; i < 5; i++)
         if (!block_is_right(card, i))
             return 0;
-    for (int n = 0; n < 2; n++) {
-        const uint8_t *x = card + 704 + 64 * n, *e = card + 842 + 40 * n;
-        if (memcmp(card + 640, "\x0C\x4A\x30", 3) == 0 && (x[5] != 0 || x[6] != 0)) {
-            found = 1;
-            voltages = voltages && voltage_fits(x[0], 1500, 2100) && voltage_fits(x[1], 1000, 1500)
-                       && voltage_fits(x[2], 1000, 1500) && voltage_fits(x[4], 1000, 1500);
-        } else {
-            voltages = voltages && x[0] == 0 && x[1] == 0 && x[2] == 0 && x[4] == 0;
+
+    /* The profiles that are there need voltages that a key can hold. Of the others, no voltage and no
+       clock may be left, because an [[unknown]] must not give one. */
+    for (unsigned n = 0; n < 2; n++) {
+        unsigned x = 704 + 64 * n, e = 842 + 40 * n;
+        if (xmp && !all_zero(card, x + 5, x + 6)) {
+            xmp_profiles++;
+            if (!voltage_fits(card[x], 1500, 2100) || !voltage_fits(card[x + 1], 1000, 1500)
+                || !voltage_fits(card[x + 2], 1000, 1500) || !voltage_fits(card[x + 4], 1000, 1500))
+                return 0;
+        } else if (!all_zero(card, x, x + 2) || !all_zero(card, x + 4, x + 6)) {
+            return 0;
         }
-        if (memcmp(card + 832, "EXPO", 4) == 0 && (e[4] != 0 || e[5] != 0)) {
-            found = 1;
-            voltages = voltages && voltage_fits(e[0], 1000, 1500) && voltage_fits(e[1], 1000, 1500)
-                       && voltage_fits(e[2], 1500, 2100);
-        } else {
-            voltages = voltages && e[0] == 0 && e[1] == 0 && e[2] == 0;
+        if (expo && !all_zero(card, e + 4, e + 5)) {
+            expo_profiles++;
+            second_expo = n == 1;
+            if (!voltage_fits(card[e], 1000, 1500) || !voltage_fits(card[e + 1], 1000, 1500)
+                || !voltage_fits(card[e + 2], 1500, 2100))
+                return 0;
+        } else if (!all_zero(card, e, e + 2) || !all_zero(card, e + 4, e + 5)) {
+            return 0;
         }
     }
-    return found && voltages;
+    /* The letters: complete and with a profile, or none of them at all. */
+    if (xmp ? xmp_profiles == 0 : !all_zero(card, 640, 642))
+        return 0;
+    if (expo ? expo_profiles == 0 : !all_zero(card, 832, 959))
+        return 0;
+    if ((card[643] >> 2) % 2 == 1) /* XMP profile 3 */
+        return 0;
+    if (!second_expo && (!all_zero(card, 896, 898) || card[900] != 0))
+        return 0;
+    if (expo && (is_xmp_block(card + 832) || (!all_zero(card, 896, 957) && is_xmp_block(card + 896))))
+        return 0;
+    return xmp_profiles + expo_profiles > 0;
 }
 
 /* Reads the card and writes the result back. Returns 1 if the card could be read. */
@@ -188,6 +221,15 @@ static uint8_t *edit_card(const struct input *from, size_t *size)
     }
     if (below(8) != 0)
         card[2] = 0x12;
+    if (below(8) == 0) { /* the finished card of section 3.5; chance alone would hardly ever hit it */
+        /* Low byte first, this is the checksum of XMP profile 3. High byte first, the bytes up to 895
+           have the checksum 0, and then the checksum of EXPO is also right for a user profile. */
+        unsigned crc = crc16(card + 832, 62), low_first = below(2);
+        card[894] = (uint8_t)(low_first ? crc & 0xFFu : crc >> 8);
+        card[895] = (uint8_t)(low_first ? crc >> 8 : crc & 0xFFu);
+        if (below(4) == 0)
+            card[894 + below(66)] ^= (uint8_t)(1u << below(8)); /* almost */
+    }
     if (checksums != 0) /* without right checksums almost every card would be refused at once */
         for (int i = 0; i < 5; i++)
             repair(card, i);
@@ -207,6 +249,8 @@ static const char *const snippets[] = {
     "\xED\xA0\x80", "\xF4\x90\x80\x80", "\xEF\xBB\xBF", "\xE2\x82", "\n[profile.xmp]\n",
     "\n[profile.expo]\n", "\n[[profile]]\n", "\n[xmp]\n", "\n[expo]\n", "\n[evidence]\n",
     "\n[[unknown]]\nat = 709\nbytes = [0, 0]\n", "\n[[unknown]]\nat = 958\n", "\nskip = true\n",
+    "\n[[unknown]]\nat = 896\nbytes = [48, 34, 34]\n", "\n[[unknown]]\nat = 643\nbytes = [0xFB, 1]\n",
+    "\n[[unknown]]\nat = 643\nbytes = [7]\n", "\n[[unknown]]\nat = 888\nbytes = [1, 2, 3]\n",
     "\nfine = true\n", "\ntck_ps = 65535\n", "\ntck_ps = 1\n", "\ntrc_ps = 1\n", "\nname = \"\"\n",
     "\nformats = \"xmp\"\n", "\npad = 0\n", "\nrevision = \"9.9\"\n", "\ncl_list = [98, 20]\n"
 };
@@ -310,15 +354,6 @@ static struct input edit_text(void)
     return text;
 }
 
-static int contains(const struct input *text, const char *word)
-{
-    size_t size = strlen(word);
-    for (size_t i = 0; i + size <= text->size; i++)
-        if (memcmp(text->bytes + i, word, size) == 0)
-            return 1;
-    return 0;
-}
-
 static size_t lines_of(const struct input *text)
 {
     size_t lines = 1;
@@ -349,7 +384,7 @@ static int check_write(const struct input *text, const uint8_t *before, size_t s
         for (int i = 0; i < 5; i++)
             if (!block_is_right(card, i))
                 fail("a checksum is wrong after a write", round);
-        if (!check_read(card, size, round, longest) && !contains(text, "[[unknown]]"))
+        if (!check_read(card, size, round, longest))
             fail("our own card can't be read", round);
     }
     free(card);
@@ -358,15 +393,15 @@ static int check_write(const struct input *text, const uint8_t *before, size_t s
 
 /* ---- edges that random edits hardly ever hit ---- */
 
-#define SHORT_FILE "ofp = \"0.1\"\n[[profile]]\nspeed = 6400\ncl = 40\ntrcd = 40\ntrp = 40\ntras = 80\n" \
-                   "vdd_mv = 1100\n"
+#define SHORT_PROFILE "[[profile]]\nspeed = 6400\ncl = 40\ntrcd = 40\ntrp = 40\ntras = 80\nvdd_mv = 1100\n"
+#define SHORT_FILE "ofp = \"0.1\"\n" SHORT_PROFILE
 
 /* Something of every kind: all tables, all kinds of values, and characters of 2, 3 and 4 bytes. */
 static const char everything[] =
     "# \xC3\xBC \xE2\x82\xAC \xF0\x9F\x98\x80\r\n" SHORT_FILE "name = \"A name\"\nfine = true\n"
     "cl_list = [ 28, 0x1E ,32 ]\n\t[profile.xmp] # \xE2\x82\xAC\nboost = 0x1\n"
     "[profile.expo]\nskip = false\n[xmp]\npmic = [0, 1]\npad = 0\n[expo]\nrevision = \"1.0\"\n[evidence]\nkind = \"label\"\n"
-    "[[unknown]]\nat = 885\nbytes = [1, 2]\n# \xF0\x9F\x98\x80";
+    "[[unknown]]\nat = 888\nbytes = [1, 2]\n# \xF0\x9F\x98\x80";
 
 /* A copy that ends exactly where the text ends, so that the address sanitizer sees one byte more. */
 static int try_text(const char *bytes, size_t size, size_t *longest)
@@ -387,9 +422,9 @@ static void check_edges(size_t *longest)
     if (!try_text(everything, sizeof everything - 1, longest))
         fail("the text with everything is refused", 0);
 
-    /* Section 3: a list has 1 to 64 numbers. */
+    /* Section 3: a list has 1 to 64 numbers. Only with two EXPO profiles are so many bytes free. */
     for (size_t numbers = 0; numbers <= 66; numbers++) {
-        char text[1024] = SHORT_FILE "[[unknown]]\nat = 885\nbytes = [";
+        char text[1024] = SHORT_FILE SHORT_PROFILE "[[unknown]]\nat = 888\nbytes = [";
         for (size_t i = 0; i < numbers; i++)
             strcat(text, i == 0 ? "0" : ",0");
         strcat(text, "]\n");

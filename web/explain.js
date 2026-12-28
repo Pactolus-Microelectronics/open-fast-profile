@@ -26,15 +26,16 @@ function human(key, raw) {
   return unit ? `${big(raw)} ${unit}` : String(raw);
 }
 
-/** How the rules of section 3.2 lead to a value: { math, result }, or null if the file states it. */
+/** How the rules of section 3.2 lead to a value: { math, result }, or null if the file states it. No `result` if [[unknown]] has changed what it is made of. */
 export function working(index, card, f) {
   const { key, profile: n, format } = f;
   if (index.find(n, format, key)) return null;
   const number = k => Number(index.find(n, format, k).value);
-  const field = k => stored(card, FIELD_AT.find(g => g.key === k && g.profile === n && g.format === format && g.kind === 'value'));
+  const home = k => FIELD_AT.find(g => g.key === k && g.profile === n && g.format === format && g.kind === 'value'), field = k => stored(card, home(k));
   const k = KEYS[key];
   if (key === 'tck_ps') return { math: `2,000,000 / ${big(number('speed'))}, rounded down`, result: Math.floor(2e6 / number('speed')) };
   if (k.ticks) return { math: `${number(k.ticks)} ticks × ${big(field('tck_ps'))} ps`, result: number(k.ticks) * field('tck_ps') };
+  if (key === 'trc_ps' && ['tras_ps', 'trp_ps'].some(k => index.touched(home(k)))) return { math: 'the sum of tras_ps and trp_ps, as the keys give them' };
   if (key === 'trc_ps') return { math: `tras_ps ${big(field('tras_ps'))} + trp_ps ${big(field('trp_ps'))}`, result: field('tras_ps') + field('trp_ps') };
   if (key === 'tfaw_ps') return { math: `card byte 84, which is ${card[84]}, × 2,000,000 / ${big(number('speed'))}, rounded down`, result: Math.floor(card[84] * 2e6 / number('speed')) };
   if (k.card) return { math: `copied from bytes ${k.card} and ${k.card + 1} of the card`, result: card[k.card] | card[k.card + 1] << 8 };
@@ -59,14 +60,13 @@ function written(byte, f, now) {
     copy: () => [`Goes with ${f.key}`, `Its place goes with ${f.key}${profile}, and holds a copy of byte ${f.copy} of the card.`],
     latencies: () => ['cl_list', `Its place belongs to cl_list${profile}: the CAS latencies that it supports.`],
     name: () => ['Name', `Its place belongs to the name${profile}.`],
-    letters: () => [f.format === 'xmp' ? '0C 4A 30' : `EXPO, letter “${'EXPO'[byte - f.at]}”`, `Its place belongs to the letters by which a motherboard finds ${f.block.format}.`],
     profiles: () => ['Which profiles', `Its place says which profiles ${f.format === 'xmp' ? 'XMP' : 'EXPO'} holds.`],
     fineflags: () => ['Finer timings', 'Its place says which profiles have the finer timings.'],
     revision: () => [`Revision ${card[byte] >> 4}.${card[byte] & 15}`, 'Its place belongs to the revision of EXPO.'],
     pmic: () => ['pmic', 'Its place belongs to pmic, the maker of the power chip.'],
   }[f.kind]?.() ?? ['Unknown', 'Nobody has explained it in public, so nobody can say what it does.'];
   const used = index.used(f) && k;
-  const instead = value === 'Unknown' ? '' : !index.asks(f.format) ? ` But this file doesn't ask for ${f.block.format}${f.format === 'expo' ? `, and then ${byte < 896 ? 'a third XMP profile' : 'a user profile of XMP'} can stand here` : ''}.`
+  const instead = value === 'Unknown' ? '' : !index.asks(f.format) ? ` But this file doesn't ask for ${f.block.format}.`
     : f.profile < 2 && !index.written(f.profile, f.format) ? ` But that profile isn't written in ${f.block.format}.` : '';
   return { value, ...used && f.kind === 'value' ? { number: human(f.key, stored(card, f)) } : {}, text: `${says} ${place}${instead}` };
 }
@@ -110,24 +110,26 @@ export function aboutByte(byte, { index, card, origins }) {
   const k = KEYS[f.key], raw = stored(card, f), how = working(index, card, f);
   if (!index.used(f)) return { ...out, value: f.key, text: `${capital(k.title)}. The eight finer timings aren't written here, so the byte stays 0.` };
   const said = index.find(f.profile, f.format, f.key), twin = FIELD_AT.find(g => g.kind === 'value' && g.key === f.key && g.profile === f.profile && g.format !== f.format);
-  const why = said ? '' : how ? ` ${capital(how.math)}${k.card ? '' : ` = ${big(how.result)} ps`}.` : k.rule ? ` ${k.rule}` : f.key === 'vddq_mv' ? ' The file says nothing, so it is the same as vdd_mv.' : '';
+  const torn = index.touched(f), why = said ? '' : how ? ` ${capital(how.math)}${k.card || torn || !how.result ? '' : ` = ${big(how.result)} ps`}.` : k.rule ? ` ${k.rule}` : f.key === 'vddq_mv' ? ' The file says nothing, so it is the same as vdd_mv.' : '';
   return {
-    ...out, value: f.key, number: human(f.key, raw), text: `${half}${half ? k.title : capital(k.title)}.${why}`,
+    ...out, value: f.key, number: human(f.key, raw), text: `${half}${half ? k.title : capital(k.title)}.${why}${torn ? ' [[unknown]] writes the other half of this number.' : ''}`,
     twin: twin && index.used(twin) ? { at: twin.at, format: twin.block.format, same: stored(card, twin) === raw } : null,
   };
 }
 
+/** Where the first user profile of XMP keeps its voltages. */
+const USER_VOLTS = [896, 897, 898, 900];
 /** Is this byte written by [[unknown]]? The module says so. It gives three bytes that nobody can explain the same mark. */
 const direct = ({ index, origins }, byte) => origins[byte - AREA] === 5 && (FIELD_AT[byte - AREA].kind !== 'unconfirmed' || !!index.carried(byte));
 
-/** Does an XMP profile with a right checksum stand at `at`? `check` knows only the place of profile 1, so a copy of it goes there. */
+/** Is the checksum of an XMP profile at `at` right? `check` knows only the place of profile 1, so a copy of it goes there. */
 const sealed = (card, at, check) => !!(check(Uint8Array.from(card).copyWithin(704, at, at + 64)) & 2);
 
 /** What the voltages on the card are, for the lines above the board: { lines, standard }.
 
-    A file can hide a voltage: [[unknown]] can switch a profile off that is there, or write one that OFP doesn't
-    know. So the numbers come from the bytes, and every place where a profile can stand is looked at, whatever
-    the letters, the clock and byte 643 say. A line is { side, words, volts: [[words, higher]], lost }, and the odd ones come first.
+    A file can write a voltage where nobody looks. So the numbers come from the bytes and not from the text. The module
+    refuses a file that breaks a rule of SPEC.md, section 3.5, so there are only a few places to look at.
+    A line is { side, words, volts: [[words, higher]], lost }, and the odd ones come first.
     `standard` is what ordinary DDR5 uses, if a voltage is higher. `check` gives one bit for each right checksum.
     `own` is the reader's card before the change, if there is one. A line with `lost` says what the new card no longer has. */
 export function onCard(now, check, own) {
@@ -142,28 +144,24 @@ export function onCard(now, check, own) {
     // DDR5 has no standard for VMC, so there is nothing to compare it with.
     return [say('VDD', vdd, 1100), say('VDDQ', vddq, 1100), ...vpp === 1800 ? [] : [say('VPP', vpp, 1800)], ...!xmp || vmc === 1100 ? [] : [say('VMC', vmc)]];
   };
-  const holds = (words, at, xmp) => odd.push({ side: 'both', words: `${words} hold`, volts: volts(at, xmp) });
-  const any = (at, xmp) => (xmp ? [0, 1, 2, 4] : [0, 1, 2]).some(i => card[at + i]);
+  /** For a user profile of XMP: its voltages as a line, and whether it has any. */
+  const holds = (words, at) => odd.push({ side: 'both', words: `${words} hold`, volts: volts(at, true) });
+  const any = at => [0, 1, 2, 4].some(i => card[at + i]);
   const starts = (at, letters) => [...letters].every((c, i) => card[at + i] === c.charCodeAt());
   const xmp = starts(640, '\x0C\x4A\x30'), expo = starts(832, 'EXPO');
   for (const [name, format, at, there] of [['XMP 1', 'xmp', 704, xmp], ['XMP 2', 'xmp', 768, xmp], ['EXPO 1', 'expo', 842, expo], ['EXPO 2', 'expo', 882, expo]]) {
     const word = key => stored(card, FIELD_AT.find(f => f.at >= at && f.key === key)), tick = word('tck_ps');
-    if (there && tick) { // SPEC.md, section 5
-      // A card holds the length of a tick. The speed is the multiple of 100 that gives this length, or else what it really is.
-      const round = Math.floor(2e4 / tick) * 100, speed = round && Math.floor(2e6 / round) === tick ? round : Math.round(2e6 / tick);
-      lines.push({ side: format, words: `${name}: ${speed} MT/s, CL ${2 * Math.round(word('taa_ps') / tick / 2)},`, volts: volts(at, format === 'xmp') });
-    } else if (any(at, format === 'xmp')) holds(`${name} looks absent, but its bytes`, at, format === 'xmp');
+    if (!there || !tick) continue; // SPEC.md, section 5
+    // A card holds the length of a tick. The speed is the multiple of 100 that gives this length, or else what it really is.
+    const round = Math.floor(2e4 / tick) * 100, speed = round && Math.floor(2e6 / round) === tick ? round : Math.round(2e6 / tick);
+    lines.push({ side: format, words: `${name}: ${speed} MT/s, CL ${2 * Math.round(word('taa_ps') / tick / 2)},`, volts: volts(at, format === 'xmp') });
   }
-  // XMP can keep a third profile where EXPO stands. Then byte 643 names it, and its first voltages may even spell EXPO.
-  if (card[643] & 4) holds('XMP 3 is switched on in byte 643, and its bytes', 832, true);
-  else if (any(832, true) && (!expo || sealed(card, 832, check))) holds('XMP 3 looks absent, but its bytes', 832, true);
-  // Behind it XMP has a place for a user's profile. The same bytes are ordinary timings if a key wrote a second EXPO
-  // profile, which byte 882 proves, because [[unknown]] can't write there. But they can be both, and then a checksum fits.
-  const timings = card[882] && ![896, 897, 898, 900].some(b => direct(now, b)) && !sealed(card, 896, check);
-  if (!timings && any(896, true)) holds('As an XMP user profile, bytes 896 to 959', 896, true);
+  // Bytes 896 to 900 are timings of a second EXPO profile, and also the place for the voltages of an XMP user profile.
+  // If [[unknown]] writes them and not a key, the reader learns what they would be there.
+  if (any(896) && USER_VOLTS.some(b => direct(now, b))) holds('As an XMP user profile, bytes 896 to 959', 896);
   // The second user profile stands behind our 320 bytes. No file can reach it, so only the reader's own card can bring one.
   // Other things may stand there too, or 255 everywhere. A profile has a right checksum.
-  if (any(960, true) && sealed(card, 960, check)) holds('As an XMP user profile, bytes 960 to 1023', 960, true);
+  if (any(960) && sealed(card, 960, check)) holds('As an XMP user profile, bytes 960 to 1023', 960);
   if (own && own.subarray(896, 960).some((b, i) => b !== card[896 + i]) && own.subarray(896, 960).some(b => b) && sealed(own, 896, check)) {
     odd.unshift({ side: 'both', words: 'Your card has an XMP user profile in bytes 896 to 959. The new card loses it.', volts: [], lost: true });
   }
@@ -206,7 +204,7 @@ export function aboutLine(line, { index, card }, raw, fields) {
   if (!here.key) return LINES[here.table] ?? '';
   const k = KEYS[here.key];
   if (k && !k.flag) {
-    const homes = fields.filter(f => f.kind === 'value' && f.key === (HOME[here.key] ?? here.key));
+    const homes = fields.filter(f => f.kind === 'value' && f.key === (HOME[here.key] ?? here.key) && !index.touched(f));
     const values = [...new Set(homes.map(f => human(f.key, stored(card, f))))], formats = [...new Set(homes.map(f => f.block.format))];
     const what = HOME[here.key] === 'tck_ps' ? 'one tick' : 'it';
     return `${capital(k.title)}.${values.length === 1 ? ` ${formats.length === 2 ? 'XMP and EXPO both store' : `${formats[0]} stores`} ${what} as ${values[0]}.` : ''}`;
@@ -242,6 +240,30 @@ function range(key) {
 }
 
 /* ---- refusals ---- */
+
+/** Why [[unknown]] must not write this value to this byte (SPEC.md, section 3.5), and what to do. '' if it may.
+    Only the module refuses a file. This finds out which byte of the table it means. */
+function forbidden(byte, value, index) {
+  const { kind, key, profile, format, block } = FIELD_AT[byte - AREA];
+  if (format === 'expo' && !index.asks(format)) return `This file doesn't ask for EXPO. Then byte ${byte} belongs to ${byte < 896 ? 'XMP profile 3' : 'a user profile of XMP'}, and OFP can't describe that yet. Leave out every byte above 831.`;
+  if (kind === 'checksum') return `Byte ${byte} is part of a checksum. The tool calculates it last, so leave this byte out.`;
+  if (kind === 'letters') return `Byte ${byte} belongs to the letters of ${block.format}, by which a motherboard finds it. ${index.asks(format) ? 'The tool writes them' : `This file doesn't ask for ${block.format}`}, so leave this byte out.`;
+  if (kind === 'profiles' && format === 'xmp' && value & 4) return `Byte ${byte} must not be ${value}. The bit worth 4 says that XMP profile 3 is there, and OFP can't describe that yet. Without this bit it is ${value - 4}.`;
+  if (key === 'tck_ps' || kind === 'value' && KEYS[key].unit === 'mV') {
+    return `Byte ${byte} holds ${key === 'tck_ps' ? 'the clock' : 'a voltage'}, ${key} of ${block.format} profile ${profile + 1}. Only its key may write it, so that every reader sees it. ${index.written(profile, format) ? `Write ${key} in [profile.${format}] instead.` : 'This file doesn\'t write that profile, so leave this byte out.'}`;
+  }
+  if (USER_VOLTS.includes(byte) && !index.written(1, 'expo')) return `This file writes no second profile in EXPO. Then byte ${byte} is the place for a voltage of an XMP user profile, so leave this byte out.`;
+  return '';
+}
+
+/** The EXPO bytes of a file are also a right XMP profile. Any other EXPO byte gives other checksums, so one timing is enough. */
+function byChance(index) {
+  const says = 'On this card, the EXPO bytes of the file would also be an XMP profile with a right checksum. That can happen by chance, and no line is wrong.';
+  const n = [0, 1].find(n => index.written(n, 'expo') && !index.touched(FIELDS.find(f => f.key === 'tras_ps' && f.format === 'expo' && f.profile === n)));
+  if (n === undefined) return `${says} Another number in the bytes of [[unknown]] almost always helps.`;
+  const number = k => Number(index.find(n, 'expo', k)?.value), ps = number('tras_ps') || number('tras') * (number('tck_ps') || Math.floor(2e6 / number('speed'))), more = ps < KEYS.tras_ps.max;
+  return `${says} Another value for tras_ps in [profile.expo]${index.profiles.length > 1 ? ` of profile ${n + 1}` : ''} almost always helps, for example 1 ${more ? 'more' : 'less'}: tras_ps = ${more ? ps + 1 : ps - 1}.`;
+}
 
 const TABLE_KEYS = {
   '': ['formats'], '[xmp]': ['pmic', 'pad'], '[expo]': ['revision'], '[[unknown]]': ['at', 'bytes'],
@@ -327,7 +349,7 @@ export function whyNot({ kind, line }, text, index) {
       if (key && VALUES[key]) return VALUES[key];
       if (key && KEYS[key]) return index.lines[line].value.startsWith('"') ? `${key} must be a number, without quotes.` : `${key} must be ${range(key)}.`;
       if (key) return 'This must be a text in quotes.';
-      if (code === '[[unknown]]') return 'These bytes must be 0 to 255, stay inside 640 to 959, and not touch a checksum or a voltage.';
+      if (code === '[[unknown]]') return 'These bytes must be 0 to 255, and stay inside 640 to 959.';
       return 'A timing of this profile works out to more than 65,535, and that doesn\'t fit.';
     }
     case 'missing': {
@@ -343,6 +365,11 @@ export function whyNot({ kind, line }, text, index) {
       if (index.profiles.length > 2) return 'A file holds one or two profiles, not more.';
       return 'Every profile is skipped in one of the formats. At least one must stay.';
     }
+    case 'forbidden': {
+      const { from, values } = index.unknown.find(u => u.lines[0] === line), why = values.slice(0, AREA + 320 - from).map((v, i) => forbidden(from + i, v, index)), i = why.findIndex(Boolean);
+      return why[i] + (from + i !== 643 && why.slice(i).includes('') ? ' The bytes behind it need another [[unknown]].' : '');
+    }
+    case 'ambiguous': return byChance(index);
     default: return 'This file can\'t be read.';
   }
 }
@@ -352,12 +379,23 @@ export function whyNotCard({ kind }, card, check) {
   if (card.length !== 1024) return `A card has exactly 1,024 bytes. This file has ${big(card.length)}.`;
   if (kind === 'noprofile') return 'This card has no XMP and no EXPO profile.';
   if (kind === 'voltage') return 'This card holds a voltage that OFP doesn\'t allow.';
+  // A card can be healthy and still hold something for which OFP has no key. Then it gets no word about damage.
+  const yet = ' This version of OFP can\'t describe such a card yet: see section 8 of SPEC.md.', xmpAt = at => card.subarray(at, at + 62).some(b => b) && sealed(card, at, check);
+  if (kind === 'ambiguous') return `${xmpAt(832) ? 'Bytes 832 to 895 of this card are EXPO and also XMP profile 3' : 'Bytes 896 to 959 of this card are EXPO and also an XMP user profile'}, with a right checksum for both. Nobody can tell which one is meant, so OFP doesn't read it.`;
   if (card[2] !== 0x12) return 'This isn\'t the card of a DDR5 module: its byte 2 isn\'t hexadecimal 12.';
   const healthy = check(card);
   const bad = ['XMP header', 'XMP profile 1', 'XMP profile 2', 'EXPO'].filter((_, i) => !(healthy >> i & 1));
-  // A third XMP profile stands where EXPO would be.
-  if (bad.join() === 'EXPO' && card[643] & 4 && sealed(card, 832, check)) {
-    return 'This card holds XMP profile 3. This version of OFP can\'t describe such a card yet: see section 8 of SPEC.md.';
+  const letters = at => [...at === 640 ? '\x0C\x4A\x30' : 'EXPO'].every((c, i) => card[at + i] === c.charCodeAt());
+  // Without EXPO, XMP profile 3 and the first user profile stand in its place. There the checksum of EXPO means nothing.
+  if (kind === 'foreign' || bad.join() === 'EXPO') {
+    if (letters(640) && card[643] & 4 && (kind === 'foreign' || xmpAt(832))) return `Byte 643 of this card says that it holds XMP profile 3.${yet}`;
+    if (!letters(832) && (xmpAt(832) || xmpAt(896))) return `This card holds ${xmpAt(832) ? 'XMP profile 3 in bytes 832 to 895' : 'an XMP user profile in bytes 896 to 959'}, where EXPO would be.${yet}`;
+  }
+  if (kind === 'foreign') {
+    const any = (from, to) => card.subarray(from, to).some(b => b), clock = (...ats) => ats.some(at => any(at, at + 2));
+    if (!(letters(640) && clock(709, 773)) && (any(640, 643) || clock(709, 773))) return `This card has something in bytes 640 to 831, but no XMP profile that OFP knows. So OFP can't describe this card.`;
+    if (!(letters(832) && clock(846, 886)) && any(832, 896)) return `This card has something in bytes 832 to 959, but no EXPO profile that OFP knows. So OFP can't describe this card.`;
+    return `This card has something in bytes 896 to 959, the place of an XMP user profile.${yet}`;
   }
   return `This card is damaged: the checksum of ${bad.length ? and(bad) : 'its public part'} doesn't fit.`;
 }

@@ -1,0 +1,24 @@
+# The same 2.10 V, without any [[unknown]]
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[profile.xmp]
+skip = true
+[profile.expo]
+tras_ps = 7207
+trc_ps = 16944
+twr_ps = 66
+trfc1_ns = 19778
+trfc2_ns = 1

@@ -6,7 +6,8 @@ export const ORIGINS = ['empty', 'file', 'card', 'rule', 'marker', 'unknown', 'c
 /** Kinds of refusal, by the numbers of `ofp::ErrorKind`; 100 and 101 come from src/lib.rs. */
 export const KINDS = {
   1: 'card', 2: 'version', 3: 'form', 4: 'name', 5: 'twice', 6: 'value', 7: 'missing',
-  8: 'profiles', 9: 'noprofile', 10: 'room', 11: 'voltage', 100: 'utf8', 101: 'long',
+  8: 'profiles', 9: 'noprofile', 10: 'room', 11: 'voltage',
+  12: 'forbidden', 13: 'foreign', 14: 'ambiguous', 100: 'utf8', 101: 'long',
 };
 
 /** Takes the bytes of ofp.wasm. Each function takes and returns bytes, and never changes its input. */

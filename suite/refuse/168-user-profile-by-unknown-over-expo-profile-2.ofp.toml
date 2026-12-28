@@ -1,0 +1,19 @@
+# The timings of the second EXPO profile are also an XMP user profile with 2.10 V and a right checksum
+ofp = "0.1"
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[[profile]]
+speed = 6000
+cl = 38
+trcd = 38
+trp = 38
+tras = 78
+vdd_mv = 1100
+[[unknown]]
+at = 894
+bytes = [39, 28, 48, 66, 66, 0, 66, 77, 1, 0, 2, 0, 0, 0, 0, 110, 49, 110, 49, 110, 49, 118, 101, 228, 150, 48, 117, 39, 1, 160, 0, 130, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0]

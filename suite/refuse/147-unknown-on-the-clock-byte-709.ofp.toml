@@ -1,0 +1,13 @@
+ofp = "0.1"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+[[unknown]]
+at = 709
+bytes = [0x38]

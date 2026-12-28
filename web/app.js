@@ -2,7 +2,7 @@
 
    Three things are shown at any time:
      base   the card that the file is written on
-     good   the last file that was right, with its bytes
+     good   the last file that worked, with its bytes
      sel    what the reader points at: a line, a byte or an origin
    The field shows a stand-in for every hidden character. fileText() is the real file, and
    area.value is only for positions and for painting; see hidden.js.
@@ -173,7 +173,7 @@ function update(flash = false) {
   } else {
     const answer = ofp.write(bytes, base.card);
     now = new Index(text);
-    wrong = answer.ok ? null : { line: answer.line, message: whyNot(answer, text, now) };
+    wrong = answer.ok ? null : { line: answer.line, message: whyNot(answer, text, now), chance: answer.kind === 'ambiguous' };
     if (answer.ok) good = { text, index: now, card: answer.card, origins: answer.origins };
     paintFile(area.value.split('\n'));
   }
@@ -188,7 +188,7 @@ function paintState() {
   board.classList.toggle('old', !!wrong && !!good);
   board.classList.toggle('none', !good);
   $('state').replaceChildren(...!wrong ? [`Written on ${base.name}`]
-    : good ? [make('b', '', 'Old bytes'), ` They belong to the last file that was right.${at && at + ' to renew them.'}`]
+    : good ? [make('b', '', 'Old bytes'), ` They belong to the last file that worked.${at && at + ' to renew them.'}`]
       : [make('b', '', 'No bytes yet'), at ? `${at}, and both formats appear.` : '']);
   // The example card isn't a card of any module, so nobody gets it as a file.
   // A description counts for a screen reader even while it is hidden. So each one is there only while it is true.
@@ -212,7 +212,7 @@ function paintState() {
   // Said a moment later, so that a screen reader doesn't speak at every key.
   clearTimeout(paintState.timer);
   const words = wrong ? (wrong.line ? `Line ${wrong.line}: ` : '') + wrong.message : '';
-  if (words !== paintState.last) paintState.timer = setTimeout(() => { $('live').textContent = words || (paintState.last ? 'The file is right again.' : ''); paintState.last = words; }, 700);
+  if (words !== paintState.last) paintState.timer = setTimeout(() => { $('live').textContent = words || (paintState.last ? 'The file works again.' : ''); paintState.last = words; }, 700);
 }
 
 /* ---- the voltages: no card is saved before they were on the screen ---- */
@@ -308,6 +308,8 @@ function readout(bytes) {
     big.replaceChildren(pad, make('span', '', a.title));
     const more = make('p', 'more');
     if (!wrong) for (const l of a.lines.slice(0, 3)) more.append(go(`Line ${l}: ${lineText(l)}`, () => toLine(l)));
+    // A mistake at a line has its message there. One without a line has it only in this panel.
+    if (wrong && !wrong.line) more.append(go('Why these bytes are old', () => toLine(1)));
     if (a.twin) more.append(go(a.twin.same ? `Same value in ${a.twin.format}, byte ${a.twin.at}` : `Another value in ${a.twin.format}, byte ${a.twin.at}`, () => toByte(a.twin.at)));
     words.replaceChildren(
       make('p', 'main', make('b', '', a.value), a.number ? ` ${a.number}` : ''),
@@ -322,7 +324,7 @@ function readout(bytes) {
   } else {
     big.replaceChildren(make('span', '', `Line ${sel.line}`));
     if (wrong) {
-      words.replaceChildren(make('p', 'main', make('b', '', !wrong.line ? 'This text needs a fix' : wrong.line === sel.line ? 'This line needs a fix' : `Line ${wrong.line} needs a fix`)), make('p', '', wrong.message, good ? make('span', 'where', ' Both formats still show the last file that was right.') : ''));
+      words.replaceChildren(make('p', 'main', make('b', '', wrong.chance ? 'This file needs one small change' : !wrong.line ? 'This text needs a fix' : wrong.line === sel.line ? 'This line needs a fix' : `Line ${wrong.line} needs a fix`)), make('p', '', wrong.message, good ? make('span', 'where', ' Both formats still show the last file that worked.') : ''));
       return;
     }
     const fields = [...new Set(bytes.map(b => FIELD_AT[b - AREA]))], more = make('p', 'more'), count = f => fields.filter(x => x.format === f).length;
@@ -655,14 +657,16 @@ async function open(file) {
     const same = good && !wrong && good.card.every((b, i) => b === bytes[i]);
     return say(same ? `Read ${name}. This file gives the same 320 bytes${open ? `, and ${open} of them ${open === 1 ? "is" : "are"} marked as unknown` : ""}.` : `Read ${name}, but the file doesn't give the same bytes. Please report this.`, { bad: !same });
   }
-  if (answer.kind === 'noprofile' && ofp.write(encode(start.text), bytes).ok) {
+  // Can a file be written on it? If the example is refused only by chance, another file can.
+  const sample = answer.kind === 'noprofile' && ofp.write(encode(start.text), bytes);
+  if (sample && (sample.ok || sample.kind === 'ambiguous')) {
     putAway();
     const stays = whose(about);
     // The card is the reader's own from now on, so the example on it is worth keeping. A stranger's file stays a stranger's.
     show({ text: fileText(), base: own, about: { ...about, mine: about.mine || !about.foreign, link: '' } });
     // A profile without a clock counts as absent, but its bytes can still hold a voltage.
     const left = bytes.subarray(640).some(b => b && b !== 255);
-    return say(`${name} has no fast profile ${left ? 'that OFP can read, but bytes 640 to 1023 aren\'t empty' : 'yet'}. ${stays} stays, and is written on this card now.`);
+    return say(`${name} has no fast profile ${left ? 'that OFP can read, but bytes 640 to 1023 aren\'t empty' : 'yet'}. ${stays} stays${wrong ? '' : ', and is written on this card now'}.`);
   }
   say(`${name}: ${whyNotCard(answer, bytes, ofp.check)} Nothing has changed.`, { bad: true });
 }

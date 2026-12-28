@@ -181,7 +181,9 @@ fn text_of_extreme_length() {
     assert_eq!(try_line(&format!("at = 0x{}", "F".repeat(long))), Err(ErrorKind::Form));
     assert_eq!(try_line(&format!("at = [{}1]", "1, ".repeat(long / 3))), Err(ErrorKind::Form));
 
-    let list = |n: usize| try_line(&format!("[[unknown]]\nat = 890\nbytes = [{}1]", "1,".repeat(n - 1)));
+    // Only a second EXPO profile leaves so many bytes in a row free.
+    let second = "[[profile]]\nspeed = 6000\ncl = 38\ntrcd = 38\ntrp = 38\ntras = 78\nvdd_mv = 1250";
+    let list = |n: usize| try_line(&format!("[[unknown]]\nat = 890\nbytes = [{}1]\n{second}", "1,".repeat(n - 1)));
     assert!(list(1).is_ok() && list(64).is_ok());
     assert_eq!(list(65), Err(ErrorKind::Form));
 

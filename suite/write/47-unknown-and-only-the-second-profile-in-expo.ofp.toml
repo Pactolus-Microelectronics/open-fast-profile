@@ -1,0 +1,25 @@
+ofp = "0.1"
+
+[[profile]]
+name = "ONE"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+[profile.expo]
+skip = true
+
+[[profile]]
+name = "TWO"
+speed = 6400
+cl = 32
+trcd = 39
+trp = 39
+tras = 102
+vdd_mv = 1400
+
+[[unknown]]
+at = 895
+bytes = [0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07]

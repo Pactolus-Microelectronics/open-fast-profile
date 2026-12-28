@@ -1,6 +1,6 @@
 //! From the values of a file to the bytes on a card (section 4 of SPEC.md).
 
-use crate::blocks::{AREA, AREA_LEN, EXPO, SEALED, UNCONFIRMED_HEADER_7_9, base_ok, seal, volts};
+use crate::blocks::{AREA, AREA_LEN, EXPO, SEALED, UNCONFIRMED_HEADER_7_9, also_xmp, base_ok, seal, volts};
 use crate::error::{Error, ErrorKind as K, Origin, no};
 use crate::keys::{AMD, BOOST, FINE, FINE_1, File, INTEL, NAME, RATE, REQUIRED, TAA, TCK, VDD, VDDQ, VMC, VPP, XMP_FINE};
 use crate::parse::parse;
@@ -19,6 +19,9 @@ pub fn write(text: &str, card: &mut [u8]) -> Result<[Origin; AREA_LEN], Error> {
     let file = parse(text)?;
     let (mut b, mut o) = ([0; AREA_LEN], [Origin::Empty; AREA_LEN]);
     write_file(&file, card, &mut Pen { b: &mut b, o: &mut o })?;
+    if also_xmp(&b) {
+        return no(0, K::Ambiguous);
+    }
     if let Some(area) = card.get_mut(AREA..AREA + AREA_LEN) {
         area.copy_from_slice(&b);
     }
@@ -42,6 +45,7 @@ impl Pen<'_> {
 }
 
 /// The whole of section 4 on an empty area. `card` only gives the values of the public half.
+/// The last check of section 3.5 isn't here, because a reader also uses this for a card that isn't finished yet.
 pub(crate) fn write_file(file: &File, card: &[u8], pen: &mut Pen) -> Result<(), Error> {
     let pad = [file.pad.unwrap_or(b' ')];
     for f in [INTEL, AMD].into_iter().filter(|f| file.formats >> (f - 1) & 1 == 1) {
@@ -51,7 +55,7 @@ pub(crate) fn write_file(file: &File, card: &[u8], pen: &mut Pen) -> Result<(), 
                 pen.put(i, &pad, Origin::Rule);
             }
         }
-        for (n, p) in file.p.iter().take(file.count).enumerate().filter(|(_, p)| !p.skipped(f)) {
+        for (n, p) in file.p.iter().enumerate().filter(|&(n, _)| file.writes(f, n)) {
             here |= 1 << n;
             let v = |k| p.value(f, k, card).ok_or(Error { line: p.line, kind: K::Value });
             if REQUIRED.into_iter().any(|k| p.get(f, k).is_none()) {
