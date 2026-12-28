@@ -518,6 +518,15 @@ static enum ofp_result build(const struct settings_file *file, const uint8_t *ca
     return OFP_DONE;
 }
 
+/* Is this an XMP user profile? Its 62 bytes aren't all 0, and their checksum follows them. */
+static bool is_user_profile(const uint8_t *from)
+{
+    bool used = false;
+    for (size_t i = 0; i < 62; i++)
+        used = used || from[i] != 0;
+    return used && checksum(from, 62) == get16(from + 62);
+}
+
 /*
  * Section 3.5: is the EXPO block also an XMP profile that no file names? XMP keeps profile 3 in bytes
  * 832-895 and a user profile in 896-959, each with its checksum at the end.
@@ -527,13 +536,8 @@ static enum ofp_result build(const struct settings_file *file, const uint8_t *ca
 static bool holds_another_profile(const uint8_t area[AREA_SIZE])
 {
     const uint8_t *third = area + IN_AREA(832), *user = area + IN_AREA(896);
-    bool used = false;
-    if (!has_letters(third, FORMAT_EXPO))
-        return false;
-    for (size_t i = 0; i < 62; i++)
-        used = used || user[i] != 0;
-    return checksum(third, 62) == get16(third + 62)
-           || (used && checksum(user, 62) == get16(user + 62));
+    return has_letters(third, FORMAT_EXPO)
+           && (checksum(third, 62) == get16(third + 62) || is_user_profile(user));
 }
 
 /* ---- 7. Reading the text (section 3) --------------------------------------------------------- */
@@ -599,8 +603,8 @@ static bool equals(const uint8_t *text, size_t size, const char *word)
 
 /*
  * The length of the UTF-8 character at `at`, or 0 if there is none that a comment may hold.
- * Section 3 calls the file UTF-8 and a subset of TOML 1.0. TOML allows no control character in a
- * comment except the tab, so "any text" can't mean a zero byte or a lone CR.
+ * Section 3 forbids the control characters U+0000 to U+001F and U+007F, except the tab. So a zero byte
+ * or a lone CR is refused, and U+0080 to U+009F are fine.
  */
 static size_t text_character(const uint8_t *at, const uint8_t *end)
 {
@@ -951,7 +955,8 @@ static uint32_t nearest_ticks(enum key key, uint32_t tck_ps, uint32_t ps)
 /*
  * Reads one profile, the opposite of put_profile(), and notes a value for every key of the format.
  * A number that the key can't hold, such as a timing of 0, becomes the nearest one that it can; at the
- * end [[unknown]] puts the byte right. Speed and ticks aren't stored, so they are guessed.
+ * end [[unknown]] puts the byte right. Speed and ticks aren't stored, so they are guessed. FINE is
+ * true here, so that leave_out() sees the finer timings; choose_fine() decides later.
  */
 static enum ofp_result take_profile(const uint8_t *from, enum format format, struct settings *out)
 {
@@ -959,7 +964,6 @@ static enum ofp_result take_profile(const uint8_t *from, enum format format, str
                                          { TRAS, TRAS_PS } };
     const struct layout *layout = &layouts[format];
     uint32_t *v = out->value;
-    bool fine = false;
 
     for (size_t i = 0; i < layout->count; i++) {
         const struct field *field = &layout->fields[i];
@@ -967,8 +971,6 @@ static enum ofp_result take_profile(const uint8_t *from, enum format format, str
         const uint8_t *at = from + field->position;
         uint32_t value = field->form == U16 ? get16(at) : at[0];
 
-        if (field->form == COPY || is_finer(field->what))
-            fine = fine || value != 0; /* section 5: true if any of its finer bytes isn't 0 */
         if (field->form == COPY)
             continue; /* `what` is a card byte here, not a key */
         rule = &key_rules[field->what];
@@ -988,8 +990,8 @@ static enum ofp_result take_profile(const uint8_t *from, enum format format, str
         }
         v[field->what] = value;
     }
-    v[FINE] = fine;
-    out->has[FINE] = fine != (format == FORMAT_EXPO);
+    v[FINE] = 1;
+    out->has[FINE] = true;
     v[SPEED] = nearest_speed(v[TCK_PS]);
     out->has[SPEED] = true;
     for (size_t i = 0; i < 4; i++) {
@@ -1016,7 +1018,7 @@ static unsigned count_wrong(const struct settings_file *file, const uint8_t *car
 /*
  * Section 5: a tool should leave out every value that the rules already give. So we try it: a key
  * goes if the file describes the card as well as before. A required key stays, because the writer
- * refuses the file without it. FINE stays, because section 5 fixes its value.
+ * refuses the file without it. FINE stays, because choose_fine() is about it.
  */
 static void leave_out(struct settings_file *file, struct settings *settings, const uint8_t *card)
 {
@@ -1032,6 +1034,36 @@ static void leave_out(struct settings_file *file, struct settings *settings, con
             wrong = without;
         else
             settings->has[key] = true;
+    }
+}
+
+/*
+ * Section 5: `fine` is true for a format if that leaves fewer unknown bytes. We build every choice and
+ * count. In EXPO one byte, 838, says for both profiles if they have finer timings, so one profile alone
+ * can't be judged. If two choices are equally good, the one with false. Call it after leave_out(): only
+ * then every finer timing has its best form for true. For false these keys do nothing, so they go.
+ */
+static void choose_fine(struct settings_file *file, enum format format, const uint8_t *card)
+{
+    uint8_t area[AREA_SIZE];
+    unsigned best = 0, least = AREA_SIZE + 1;
+    for (unsigned choice = 0; choice < 4; choice++) { /* bit 0 is for profile 1, bit 1 for profile 2 */
+        unsigned wrong;
+        for (unsigned n = 0; n < 2; n++)
+            file->profile[n].only[format].value[FINE] = choice >> n & 1;
+        wrong = count_wrong(file, card, area);
+        if (wrong < least) {
+            least = wrong;
+            best = choice;
+        }
+    }
+    for (unsigned n = 0; n < 2; n++) {
+        struct settings *only = &file->profile[n].only[format];
+        bool fine = (best >> n & 1) != 0;
+        only->value[FINE] = fine;
+        only->has[FINE] = only->has[FINE] && fine != (format == FORMAT_EXPO);
+        for (enum key key = TRRD_L_PS; key <= TRTP_PS; key++)
+            only->has[key] = only->has[key] && fine;
     }
 }
 
@@ -1145,11 +1177,13 @@ static enum ofp_result describe(const uint8_t *card, struct settings_file *file)
     if (file->wants[FORMAT_EXPO] && revision >> 4 <= 9 && (revision & 15) <= 9)
         file->revision = revision;
 
-    for (unsigned n = 0; n < file->profiles; n++) {
-        for (enum format format = 0; format < FORMAT_COUNT; format++)
+    for (enum format format = 0; format < FORMAT_COUNT; format++) {
+        for (unsigned n = 0; n < file->profiles; n++)
             leave_out(file, &file->profile[n].only[format], card);
-        share(&file->profile[n], is_there(card, n, FORMAT_XMP), is_there(card, n, FORMAT_EXPO));
+        choose_fine(file, format, card);
     }
+    for (unsigned n = 0; n < file->profiles; n++)
+        share(&file->profile[n], is_there(card, n, FORMAT_XMP), is_there(card, n, FORMAT_EXPO));
 
     count_wrong(file, card, area);
     for (uint32_t position = AREA; position < AREA_END; position++) {
@@ -1380,6 +1414,11 @@ enum ofp_result ofp_read(const uint8_t *card, size_t card_size, uint8_t *file, s
     if (result == OFP_DONE)
         *file_size = out.size;
     return result;
+}
+
+int ofp_has_hidden_profile(const uint8_t *card, size_t card_size)
+{
+    return card_size == OFP_CARD_SIZE && is_user_profile(card + AREA_END);
 }
 
 const char *ofp_explain(enum ofp_result result)

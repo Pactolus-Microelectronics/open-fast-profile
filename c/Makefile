@@ -53,8 +53,7 @@ ofp$(EXE): main.c ofp.c ofp.h
 fuzzer$(EXE): fuzz.c ofp.c ofp.h
 	$(BUILD) fuzz.c ofp.c -o $@
 
-# Our own tests come first. They ask for exit code 2 after a refusal. The suite takes every code from 1 to 255,
-# so a program that fails with such a code would pass each case that has to be refused.
+# Our own tests come first. Where a card or a file is refused, they also look at the reason.
 check: ofp$(EXE)
 	$(PYTHON) test_ofp.py ./ofp$(EXE)
 	$(PYTHON) $(SUITE)/run.py -- ./ofp$(EXE)

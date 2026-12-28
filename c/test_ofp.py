@@ -5,8 +5,11 @@ the right files, and are its messages of use?
   python test_ofp.py path/to/ofp
 """
 import binascii
+import ctypes
+import itertools
 import os
 import pathlib
+import random
 import re
 import subprocess
 import sys
@@ -58,7 +61,7 @@ def has_reason(text):
 
 
 def test_start(folder):
-    """A program that can't start, for example without a DLL, would pass every refusal of the suite."""
+    """If the program can't start, for example without a DLL, all other tests would fail. So we stop here."""
     code, text, _ = run(folder)
     check("without arguments: exit code 1 and a usage text", code == 1 and "usage" in text, (code, text))
     if failed:
@@ -97,18 +100,47 @@ def test_names_of_files(folder):
 
 
 def test_same_file(folder):
-    os.link(folder / "card", folder / "hard link")
-    outs = ["card", "file", "./card", folder / "card", "hard link"]
+    """Section 9: exactly 2, whatever the path looks like, and both inputs stay as they were."""
+    (folder / "sub").mkdir()
+    paths = ["{}", "./{}", "sub/../{}", f"{folder}/{{}}", "hard link to {}"]
+    for name in "card", "file":
+        os.link(folder / name, folder / f"hard link to {name}")
     if os.name == "nt":
-        outs.append("CARD")
-    for out in outs:
-        saved = {n: (folder / n).read_bytes() for n in ("card", "file")}
-        code, text, changed = run(folder, "write", "file", "card", out)
-        check(f"write to its own input: {out}", code == 1 and "same file" in text and not changed, (code, text, changed))
-        for n, b in saved.items():
-            (folder / n).write_bytes(b)
-    code, text, changed = run(folder, "read", "done", "done")
-    check("read to its own input", code == 1 and "same file" in text and not changed, (code, text, changed))
+        import _winapi
+        _winapi.CreateJunction(str(folder), str(folder / "junction"))
+        paths += ["{}.", ".\\{}", f"\\\\?\\{folder}\\{{}}", "junction/{}"]
+    try:
+        for name in "card", "file":
+            os.symlink(name, folder / f"link to {name}")
+        os.symlink(folder, folder / "link", target_is_directory=True)
+        paths += ["link to {}", "link/{}"]
+    except OSError:
+        print("not tested here: symbolic links, because Windows doesn't let this user make them")
+
+    def refused(*args):
+        code, text, changed = run(folder, *args)
+        check(f"the same file: {args}", code == 2 and has_reason(text) and "same file" in text and not changed,
+              (code, text, changed))
+
+    for path in paths:
+        card, file = path.format("card"), path.format("file")
+        refused("write", "file", "card", card)
+        refused("write", "file", "card", file)
+        refused("write", "file", card, "card")
+        refused("write", file, "card", "file")
+        refused("read", "card", card)
+        refused("read", card, "card")
+    if os.name == "nt":
+        refused("write", "file", "card", "CARD")
+        refused("read", "CARD", "card")
+    refused("read", "done", "./done")  # a card that could be read
+
+    # Files are compared, not names and not bytes.
+    (folder / "twin").write_bytes((folder / "card").read_bytes())
+    for out in "sub/card", "twin":
+        code, text, _ = run(folder, "write", "file", "card", out)
+        check(f"another file: {out}", (code, text) == (0, "") and (folder / out).read_bytes() == (folder / "done").read_bytes(),
+              (code, text))
 
 
 def test_saving(folder):
@@ -199,7 +231,7 @@ def test_names(folder):
         check(f"name {stored}", (found and found[1], count) == (name, unknown), (found and found[1], count))
 
 
-# ---- section 3.5: the bytes that an [[unknown]] must leave alone, and the finished card ----
+# ---- short files, written and read ----
 
 def crc(data):
     """Section 4.4, from Python's library, so that a mistake in ofp.c can't hide here."""
@@ -221,6 +253,13 @@ TWO = ONE.replace("tras = 102", "tras = 103")
 
 def unknown(at, *data):
     return f"[[unknown]]\nat = {at}\nbytes = [{', '.join(map(str, data))}]\n"
+
+
+def plain_card(folder):
+    """The card of ONE. If this one were refused, too, a test that compares with it would prove nothing."""
+    card = write(folder, ONE)
+    check("the plain file is accepted", card != 2)
+    return card
 
 
 def write(folder, text, top=TOP):
@@ -250,6 +289,99 @@ def read(folder, card):
     check("a refusal is clean", code == 2 and has_reason(seen) and not changed, (code, seen, changed))
     return code
 
+
+# ---- section 3: comments and the length of a file ----
+
+def test_comments(folder):
+    """Any text, but no control character except the tab, wherever the comment stands."""
+    plain = plain_card(folder)
+    top = 'ofp = "0.1" '
+    for number in [*range(32), 127]:
+        if number in (9, 10):  # the tab is allowed, and a line feed ends the comment
+            continue
+        text = f"# before{chr(number)}behind"
+        for place, start, rest in [
+            ("above ofp", f"{text}\n{TOP}", ONE), ("behind ofp", f"{top}{text}\n", ONE),
+            ("behind a table", TOP, ONE.replace("[[profile]]", f"[[profile]] {text}")),
+            ("on a line of its own", TOP, f"{ONE}{text}\n"), ("at the end of the file", TOP, ONE + text),
+            ("as the last character", TOP, f"{ONE}#{chr(number)}"),
+        ]:
+            check(f"control character {number} {place}", write(folder, rest, start) == 2)
+    for text in "\t", "a\tb\t", "\u015f\u20ac\U0001f600", "\x80\x85\x9f\u2028", '"\\ = [[x]] # #', "":
+        for start, rest in (f"#{text}\n{TOP}", ONE), (f"{top}#{text}\r\n", ONE), (TOP, f"{ONE}#{text}"):
+            check(f"a comment with {text!r}", write(folder, rest, start) == plain)
+
+
+def test_carriage_returns(folder):
+    """It belongs to a line feed. Alone it ends no line, also when nothing stands behind it."""
+    plain = plain_card(folder)
+    for name, text, good in [
+        ("the last line ends with CR LF", ONE + "# x\r\n", True),
+        ("only CR LF in the last line", ONE + "\r\n", True),
+        ("a comment, then the file ends", ONE + "# x\r", False),
+        ("an empty comment, then the file ends", ONE + "#\r", False),
+        ("an item, then the file ends", ONE[:-1] + "\r", False),
+        ("a table, then the file ends", ONE + "[xmp]\r", False),
+        ("nothing else in the last line", ONE + "\r", False),
+        ("spaces, then the file ends", ONE + "  \r", False),
+        ("twice behind a comment", ONE + "# x\r\r\n", False),
+        ("twice behind an item", ONE[:-1] + "\r\r\n", False),
+        ("alone between two lines", ONE.replace("cl = 32\n", "cl = 32\r"), False),
+    ]:
+        check(f"carriage return: {name}", write(folder, text) == (plain if good else 2))
+
+
+def test_long_files(folder):
+    """Section 3 sets no limit. What stands behind the long part must count, too."""
+    plain = plain_card(folder)
+    lines, line = ("# " + "x" * 97 + "\n") * 50_000, "# " + "x" * 5_000_000 + "\n"
+    for name, long in ("many lines", lines), ("a long line", line):
+        check(f"a long file: {name}", write(folder, ONE.replace("cl = 32\n", f"cl = 32\n{long}")) == plain)
+        check(f"a mistake behind {name}", write(folder, f"{ONE}{long}x\n") == 2)
+    # The program reads 65,536 bytes first and then doubles that. A file may end exactly there, or beside it.
+    for size in (size + more for size in (65536, 131072) for more in (-1, 0, 1)):
+        fill = "#" * (size - len(TOP + ONE))
+        check(f"a file of {size} bytes", write(folder, ONE + fill) == plain)
+        check(f"a mistake at the end of {size} bytes", write(folder, f"{ONE}{fill[2:]}\nx") == 2)
+
+
+def run_with_little_memory(folder, *args):
+    """Exit code and error text. The program gets 32 MB, from a job object of 64-bit Windows."""
+    windows, system = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+    windows.CreateJobObjectW.restype = ctypes.c_void_p
+    job = ctypes.c_void_p(windows.CreateJobObjectW(None, None))
+    limits = (ctypes.c_size_t * 18)()  # JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+    limits[2], limits[14] = 0x100, 32 << 20  # LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY, ProcessMemoryLimit
+    windows.SetInformationJobObject(job, 9, limits, ctypes.sizeof(limits))
+    program = subprocess.Popen([TOOL, *args], cwd=folder, stderr=subprocess.PIPE, creationflags=4)  # CREATE_SUSPENDED
+    handle = ctypes.c_void_p(int(program._handle))
+    windows.AssignProcessToJobObject(job, handle)
+    system.NtResumeProcess(handle)
+    text = program.communicate(timeout=60)[1].decode("ascii", "replace").strip()
+    windows.CloseHandle(job)
+    return program.returncode, text
+
+
+def test_little_memory(folder):
+    """Section 3: a tool with little memory may refuse a long file, and must say so."""
+    if os.name != "nt" or sys.maxsize < 2 ** 32:
+        return print("not tested here: a long file and little memory, only 64-bit Windows can do that")
+    seen = run_with_little_memory(folder, "write", "file", "card", "new")
+    if "AddressSanitizer: out of memory" in seen[1]:
+        return print("not tested here: little memory, because the address sanitizer needs more for itself")
+    check("enough memory for a short file", seen == (0, ""), seen)
+    (folder / "new").unlink(missing_ok=True)
+    (folder / "long").write_bytes((TOP + ONE).encode() + b"#" * 40_000_000)
+    for name, args in [("file", ("write", "long", "card", "new")), ("card", ("write", "file", "long", "new")),
+                       ("card to read", ("read", "long", "new"))]:
+        code, text = run_with_little_memory(folder, *args)
+        check(f"too little memory for a long {name}", code == 2 and has_reason(text) and "memory" in text
+              and not (folder / "new").exists(), (code, text))
+    seen = run(folder, "write", "long", "card", "new")
+    check("enough memory for the long file", seen[0] == 0, seen)
+
+
+# ---- section 3.5: the bytes that an [[unknown]] must leave alone, and the finished card ----
 
 def test_forbidden_bytes(folder):
     """
@@ -440,9 +572,160 @@ def test_reading_what_no_file_may_say(folder):
         check(f"letters of {name} without a profile", read(folder, strange) == 2)
 
 
+# Where the eight finer timings stand in a profile, and the card byte that each one comes from (sections 3.2, 4.2 and
+# 4.3). In XMP a copied byte follows each of them.
+XMP_FINER = [(31, 70), (34, 76), (37, 79), (40, 85), (43, 88), (46, 73), (49, 91), (52, 84)]
+XMP_COPIES = [(33, 72), (36, 78), (39, 81), (42, 87), (45, 90), (48, 75), (51, 93), (54, 84)]
+EXPO_FINER = [(24, 70), (26, 73), (28, 76), (30, 79), (32, 84), (34, 85), (36, 88), (38, 91)]
+
+
+def unknown_finer_bytes(card, at, finer, copies, speed, fine):
+    """How few of the finer bytes of the profile at `at` can be unknown, with this value of `fine`?"""
+    if not fine:
+        return sum(card[at + i] != 0 for first, _ in finer for i in (first, first + 1)) + sum(card[at + i] != 0 for i, _ in copies)
+    wrong = sum(card[at + i] != card[source] for i, source in copies)
+    for i, source in finer:
+        rule = card[84] * 2000000 // speed if source == 84 else card[source] + card[source + 1] * 256
+        wrong += card[at + i] + card[at + i + 1] == 0 != rule  # a key can't say 0, only its rule can
+    return wrong
+
+
+def finer_in(text):
+    """For each profile of a file: speed and `fine` in XMP, then in EXPO. And the places of all unknown bytes."""
+    profiles = []
+    for part in text.split("[[profile]]\n")[1:]:
+        shared, *rest = re.split(r"^(\[.*\])\n", part, flags=re.M)
+        tables = dict(zip(rest[::2], rest[1::2]))
+
+        def value(key, header, usual):
+            found = [re.search(f"^{key} = (.*)$", table, re.M) for table in (tables.get(header, ""), shared)]
+            return next((f[1] for f in found if f), usual)
+
+        profiles.append([(int(value("speed", header, 0)), value("fine", header, usual) == "true")
+                         for header, usual in (("[profile.xmp]", "false"), ("[profile.expo]", "true"))])
+    unknown = re.findall(r"^at = (\d+)\nbytes = \[(.*)\]$", text, re.M)
+    return profiles, {int(at) + i for at, data in unknown for i in range(data.count("0x"))}
+
+
+def test_fine(folder):
+    """
+    Section 5: `fine` is true for a format if that leaves fewer unknown bytes. In EXPO, byte 838 says for both profiles if
+    they have finer timings, so they are judged together.
+    """
+    def judge(name, card):
+        """Returns the values of `fine` in XMP and in EXPO, and how many unknown bytes the best and the second best give."""
+        text = read(folder, card)
+        if text == 2:
+            return check(f"{name}: can be read", False)
+        profiles, unknown = finer_in(text)
+        result = []
+        for format, (starts, finer, copies) in enumerate([((704, 768), XMP_FINER, XMP_COPIES), ((842, 882), EXPO_FINER, [])]):
+            there = [n for n, at in enumerate(starts) if any(card[at + 5 - format:at + 7 - format])]  # tck_ps isn't 0
+            costs = {}
+            for fine in itertools.product([False, True], repeat=len(there)):
+                costs[fine] = sum(unknown_finer_bytes(card, starts[n], finer, copies, profiles[n][format][0], f)
+                                  for n, f in zip(there, fine))
+                if format == 1 and there:
+                    costs[fine] += card[838] != sum((1, 16)[n] for n, f in zip(there, fine) if f)
+            chosen = tuple(profiles[n][format][1] for n in there)
+            places = {838} if format else set()
+            for at in starts:
+                places |= {at + i for first, _ in finer for i in (first, first + 1)} | {at + i for i, _ in copies}
+            check(f"{name}: the fewest unknown bytes", costs[chosen] == min(costs.values()) == len(unknown & places),
+                  (chosen, costs, sorted(unknown)))
+            for i, fine in enumerate(chosen):  # equally many isn't fewer
+                other = chosen[:i] + (False,) + chosen[i + 1:]
+                check(f"{name}: true only if that is fewer", not fine or costs[other] > costs[chosen], (chosen, costs))
+            result.append((chosen, costs))
+        if not any(fine for chosen, _ in result for fine in chosen):
+            check(f"{name}: no finer timing without `fine`", not re.search("^(trrd_l|tccd_|tfaw|trtp)", text, re.M), text)
+        return result
+
+    def finer_expo(card, at, *values):
+        for (i, _), value in zip(EXPO_FINER, values):
+            card[at + i:at + i + 2] = value.to_bytes(2, "little")
+
+    usual = (folder / "card").read_bytes()
+    one, two = write(folder, ONE), write(folder, ONE + TWO)
+    xmp, expo = (write(folder, ONE + TWO, f'ofp = "0.1"\nformats = "{name}"\n') for name in ("xmp", "expo"))
+
+    # One strange byte is one unknown byte, and no reason for 15 more.
+    for at in range(704 + 31, 704 + 55):
+        strange = bytearray(one)
+        strange[at] = 7
+        judge(f"only byte {at}", strange)
+    for at in range(842 + 24, 842 + 40):
+        strange = bytearray(expo)
+        strange[838] = 16
+        finer_expo(strange, 842, *[0] * 8)
+        strange[at] = 7
+        judge(f"only byte {at}", strange)
+    # Each profile alone gives 4 or 5 unknown bytes, plus one if byte 838 is wrong. Only both together are better.
+    both = bytearray(expo)
+    both[838] = 0
+    for at in 842, 882:
+        finer_expo(both, at, 257, 1, 1, 1, 0, 0, 0, 0)
+    seen = judge("only both together", both)
+    check("only both together: true", seen and seen[1] == ((True, True), {(False, False): 10, (False, True): 10,
+                                                                         (True, False): 10, (True, True): 9}), seen)
+
+    dice, ties = random.Random(1), 0
+    for number in range(120):
+        base = bytearray(usual)  # a public part with zeros in it: there a rule gives 0
+        for source in range(70, 94):
+            base[source] *= dice.random() < 0.7
+        base[510:512] = crc(base[:510]).to_bytes(2, "little")
+        (folder / "card").write_bytes(base)
+        card = bytearray(dice.choice([one, two, two, xmp, expo]))
+        card[:640] = base[:640]
+        card[838] = dice.choice([0, 1, 16, 17, 2]) if card[832] else 0
+        for at, finer, copies in (704, XMP_FINER, XMP_COPIES), (768, XMP_FINER, XMP_COPIES), (842, EXPO_FINER, []), (882, EXPO_FINER, []):
+            zeros = dice.random()
+            for i, source in finer + copies if any(card[at + 4:at + 7]) else []:
+                size = 1 if (i, source) in copies else 2
+                kept = base[source:source + size] if source != 84 or size == 1 else b"\x10\x27"
+                card[at + i:at + i + size] = bytes(size) if dice.random() < zeros else dice.choice([kept, dice.randbytes(size)])
+        for chosen, costs in judge(f"random card {number}", card) or []:
+            ties += list(costs.values()).count(min(costs.values())) > 1 and len(costs) > 1
+    check("some ties among them, or this tests less", ties >= 5, ties)
+
+
+def test_second_user_profile(folder):
+    """Section 5: no file can show bytes 960 to 1023, so the reader says it when they hold a profile."""
+    healthy = (folder / "done").read_bytes()
+    profile = bytes([0x30, 0x22, 0x22, 0, 0x22]) + bytes(range(57))
+    right = profile + crc(profile).to_bytes(2, "little")
+    only_the_last, only_the_first = bytes(61) + b"\x01", b"\x80" + bytes(61)
+    run(folder, "read", "done", "usual")
+    for name, end, warns in [
+        ("a user profile", right, True),
+        ("only its last byte", only_the_last + crc(only_the_last).to_bytes(2, "little"), True),
+        ("only its first byte", only_the_first + crc(only_the_first).to_bytes(2, "little"), True),
+        ("64 zeros", bytes(64), False),
+        ("zeros with a wrong checksum", bytes(62) + b"\x01\x00", False),
+        ("the checksum with the high byte first", right[:62] + right[:61:-1], False),
+        ("one bit beside it in 1022", right[:62] + bytes([right[62] ^ 1, right[63]]), False),
+        ("one bit beside it in 1023", right[:62] + bytes([right[62], right[63] ^ 128]), False),
+        ("64 times 0xFF", b"\xFF" * 64, False),
+    ]:
+        (folder / "c").write_bytes(healthy[:960] + end)
+        (folder / "t").unlink(missing_ok=True)
+        code, text, changed = run(folder, "read", "c", "t")
+        check(f"bytes 960 to 1023 with {name}: the file is written", code == 0 and changed == {"t"}
+              and (folder / "t").read_bytes() == (folder / "usual").read_bytes(), (code, text, changed))
+        check(f"bytes 960 to 1023 with {name}: the warning", "user profile" in text and "c: " in text if warns else text == "",
+              text)
+    check("two different bytes in the checksum, or this tests less", right[62] != right[63])
+    # Writing changes nothing there, so there is nothing to say.
+    (folder / "c").write_bytes(healthy[:960] + right)
+    seen = run(folder, "write", "file", "c", "new")
+    check("writing keeps the user profile", seen == (0, "", {"new"}) and (folder / "new").read_bytes()[960:] == right, seen)
+
+
 TESTS = [test_start, test_refusals, test_names_of_files, test_same_file, test_saving, test_places, test_names,
-         test_forbidden_bytes, test_third_profile_switch, test_order_in_the_file, test_finished_card,
-         test_checksums_of_zero, test_drafts, test_reading_what_no_file_may_say]
+         test_comments, test_carriage_returns, test_long_files, test_little_memory, test_forbidden_bytes,
+         test_third_profile_switch, test_order_in_the_file, test_finished_card, test_checksums_of_zero, test_drafts,
+         test_reading_what_no_file_may_say, test_fine, test_second_user_profile]
 for test in TESTS:
     with tempfile.TemporaryDirectory() as name:
         folder = pathlib.Path(name).resolve()

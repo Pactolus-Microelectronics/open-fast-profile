@@ -9,7 +9,8 @@
  *   2. a write leaves bytes 0-639 and 960-1023 unchanged, and all four checksums are right;
  *   3. every card that was written can be read, whatever [[unknown]] stands in the file;
  *   4. what ofp_read() makes gives the same 320 bytes again;
- *   5. ofp_read() refuses a card only for a reason in SPEC.md section 5.
+ *   5. ofp_read() refuses a card only for a reason in SPEC.md section 5;
+ *   6. ofp_has_hidden_profile() notices a user profile in bytes 960-1023, and nothing else.
  * Every input sits in a block of memory of exactly its size, so the address sanitizer sees a read
  * that goes one byte too far. The same COUNT and SEED always give the same inputs.
  */
@@ -167,7 +168,10 @@ static int check_read(const uint8_t *card, size_t size, unsigned long round, siz
     uint8_t *text = room(OFP_FILE_MAX), *exact, *copy;
     size_t text_size = 1;
     enum ofp_result result = ofp_read(card, size, text, OFP_FILE_MAX, &text_size);
+    int hidden = size == OFP_CARD_SIZE && !all_zero(card, 960, 1021) && is_xmp_block(card + 960);
 
+    if (ofp_has_hidden_profile(card, size) != hidden)
+        fail("the user profile in bytes 960-1023 isn't noticed, or there is none", round);
     if (result != OFP_DONE) {
         free(text);
         if (text_size != 0)
@@ -229,6 +233,11 @@ static uint8_t *edit_card(const struct input *from, size_t *size)
         card[895] = (uint8_t)(low_first ? crc >> 8 : crc & 0xFFu);
         if (below(4) == 0)
             card[894 + below(66)] ^= (uint8_t)(1u << below(8)); /* almost */
+    }
+    if (below(4) == 0) { /* the checksum of a user profile that no file can show */
+        unsigned crc = crc16(card + 960, 62);
+        card[1022] = (uint8_t)(crc & 0xFFu);
+        card[1023] = (uint8_t)(crc >> 8);
     }
     if (checksums != 0) /* without right checksums almost every card would be refused at once */
         for (int i = 0; i < 5; i++)
@@ -528,8 +537,7 @@ int main(int argc, char **argv)
     }
 
     /*
-     * Round 0: everything as it is. suite/run.py can't tell a crash from a refusal, because both end
-     * with an exit code that isn't 0. Here a crash stops the whole test.
+     * Round 0: everything as it is. A crash stops the whole test.
      */
     check_edges(&longest);
     for (size_t i = 0; i < text_count; i++)

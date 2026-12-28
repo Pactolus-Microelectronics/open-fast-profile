@@ -5,8 +5,9 @@
  *   ofp write FILE CARD_IN CARD_OUT
  *   ofp read  CARD_IN FILE_OUT
  *
- * Exit code 0: done. 2: the file or the card is refused. 1: wrong use, or a file can't be read or
- * written. Whatever goes wrong, an old output file stays as it was: see save().
+ * Exit code 0: done. 2: refused, because of the file, the card, too little memory for a long file, or
+ * an output file that is also an input. 1: wrong use, or a file can't be read or written. Whatever goes
+ * wrong, an old output file stays as it was: see save().
  *
  * Contents: 1 what differs between Windows and other systems, 2 loading and saving, 3 the commands.
  */
@@ -17,6 +18,7 @@
 #define WIN32_LEAN_AND_MEAN
 #else
 #define _XOPEN_SOURCE 700 /* -std=c99 hides everything but C itself, for example stat() */
+#define _FILE_OFFSET_BITS 64 /* or stat() fails for a large file number on 32-bit Linux */
 #endif
 
 #include "ofp.h"
@@ -165,8 +167,11 @@ static int complain(const char *what, const letter *path, const char *why)
     return 0;
 }
 
-/* Reads a whole file. An OFP file has no size limit, so the memory grows as needed. */
-static int load(const letter *path, struct data *data)
+/*
+ * Reads a whole file. An OFP file has no size limit, so the memory grows as needed. If there isn't
+ * enough, that is a refusal (section 3), and `code` becomes EXIT_REFUSED.
+ */
+static int load(const letter *path, struct data *data, int *code)
 {
     size_t room = 0;
     FILE *file = open_old(path);
@@ -179,8 +184,10 @@ static int load(const letter *path, struct data *data)
         if (data->size == room) {
             size_t more = room == 0 ? 65536 : room * 2;
             uint8_t *bigger = more > room ? realloc(data->bytes, more) : NULL;
-            if (bigger == NULL)
+            if (bigger == NULL) {
+                *code = EXIT_REFUSED;
                 break;
+            }
             data->bytes = bigger;
             room = more;
         }
@@ -189,6 +196,8 @@ static int load(const letter *path, struct data *data)
     if (ferror(file) || !feof(file)) {
         fclose(file);
         free(data->bytes);
+        if (*code == EXIT_REFUSED)
+            return complain("refused:", path, ": there isn't enough memory for such a long file");
         return complain("can't read", path, "");
     }
     fclose(file);
@@ -263,12 +272,12 @@ static int do_write(const letter *file_path, const letter *card_path, const lett
     int code = EXIT_TROUBLE;
 
     if (is_same_file(out_path, file_path) || is_same_file(out_path, card_path)) {
-        complain("input and output are the same file:", out_path, "");
-        return code;
+        complain("refused:", out_path, ": input and output are the same file");
+        return EXIT_REFUSED;
     }
-    if (!load(file_path, &file))
+    if (!load(file_path, &file, &code))
         return code;
-    if (load(card_path, &card)) {
+    if (load(card_path, &card, &code)) {
         struct ofp_place place;
         enum ofp_result result = ofp_write(file.bytes, file.size, card.bytes, card.size, &place);
         if (result != OFP_DONE)
@@ -290,15 +299,18 @@ static int do_read(const letter *card_path, const letter *out_path)
     int code = EXIT_TROUBLE;
 
     if (is_same_file(out_path, card_path)) {
-        complain("input and output are the same file:", out_path, "");
-        return code;
+        complain("refused:", out_path, ": input and output are the same file");
+        return EXIT_REFUSED;
     }
-    if (load(card_path, &card)) {
+    if (load(card_path, &card, &code)) {
         enum ofp_result result = ofp_read(card.bytes, card.size, text, sizeof text, &size);
         if (result != OFP_DONE)
             code = refused(card_path, &nowhere, result);
         else if (save(out_path, text, size))
             code = EXIT_DONE;
+        if (code == EXIT_DONE && ofp_has_hidden_profile(card.bytes, card.size))
+            complain("warning:", card_path,
+                     ": bytes 960-1023 hold an XMP user profile that the file doesn't show");
         free(card.bytes);
     }
     return code;
