@@ -109,10 +109,9 @@ if your tool starts slowly.
 
 **You can repeat this:**
 
-- The tools in Python and Rust pass all 351 cases of the suite. The C tool passes 345. It doesn't follow the newest
-  cases yet: an output that is also an input, and a user profile behind the 320 bytes.
-- On 200 random files and 150 random cards (commit `7fb321a`, `--seed 501 --files 200 --cards 150`), the three
-  tools refused the same 198 and gave the same bytes for the other 152. The text that they write for a card can
+- All three tools, in Python, Rust and C, pass all 351 cases of the suite.
+- On 200 random files and 150 random cards (commit `3e1113e`, `--seed 501 --files 200 --cards 150`), the three
+  tools refused the same 252 and gave the same bytes for the other 98. The text that they write for a card can
   differ.
 - For one real product, the TEAMGROUP kit [below](#check-our-claim), the example file gives all 320 bytes. It needs
   no `[[unknown]]`. We made the rules with this card in front of us, so it shows that they fit. It doesn't prove that they
