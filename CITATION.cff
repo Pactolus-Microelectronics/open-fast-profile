@@ -10,8 +10,8 @@ authors:
     family-names: Şensoy
     affiliation: Pactolus Microelectronics
 version: 0.1.0
-# The licence of the code. SPEC.md is CC BY 4.0, test cases and examples are CC0 1.0, except a few bytes under
-# the MIT License, see LICENSES/.
+# The licence of the code. SPEC.md and CARD.md are CC BY 4.0, test cases and examples are CC0 1.0, except a few
+# bytes under the MIT License, see LICENSES/.
 license: Apache-2.0
 repository-code: https://github.com/Pactolus-Microelectronics/open-fast-profile
 keywords:

@@ -56,6 +56,7 @@
 mod blocks;
 mod error;
 mod keys;
+pub mod native;
 mod parse;
 mod print;
 mod read;

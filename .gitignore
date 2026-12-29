@@ -10,3 +10,10 @@ __pycache__/
 /*.spd
 /*.ofp.toml
 /ddr5-spd-recovery/
+# Programs, and cards that we have no permission to publish.
+*.elf
+*.exe
+*.dll
+private-cards/
+*.spd
+*.bin
