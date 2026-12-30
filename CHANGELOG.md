@@ -2,7 +2,7 @@
 
 The specification and the tools carry the same version number.
 
-## 0.1.0, not released yet
+## 0.1.0, 30 December 2026
 
 The first version. It is a draft for comments.
 

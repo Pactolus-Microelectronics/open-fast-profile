@@ -1,11 +1,20 @@
 # Open Fast Profile (OFP)
 
+[![CI](https://github.com/Pactolus-Microelectronics/open-fast-profile/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Pactolus-Microelectronics/open-fast-profile/actions/workflows/ci.yml)
+
 Memory sticks can run faster than the basic standard, but only if the computer finds the right
 settings stored on the stick. A small chip on the stick holds them. It is called SPD, and on DDR5 it has
 1,024 bytes. We call these bytes the stick's **card**. Intel's format for the fast settings is XMP, and AMD's is EXPO.
 
 **OFP is one small text file for these settings. A tool turns it into the bytes of XMP 3.0 and EXPO, and
 back.** It is for people who write firmware, tools or tests for DDR5 memory.
+
+<img src="docs/ofp-idea.jpg" width="720" alt="One small text file with a name, a speed, timings and a voltage becomes three things: the bytes of XMP for Intel, the bytes of EXPO for AMD, and 32 bytes of OFP for people">
+
+`ofp.py` writes XMP and EXPO. The 32 bytes for people are a step of their own, with [`native.py`](native.py).
+
+The presentation of 30 December 2026: [PDF](presentation/Keyway-presentation.pdf) and
+[PowerPoint](presentation/Keyway-presentation.pptx). The PowerPoint has the films inside.
 
 **Does it work?** For one public card, yes: our example file gives back all 320 bytes of both formats as the
 factory of a TEAMGROUP stick wrote them, and [you can check that](#check-our-claim). In a computer, we
@@ -81,8 +90,9 @@ OFP is not a third format for motherboards to learn. A tool turns it into the tw
 | [`tools/difftest.py`](tools/difftest.py) | Compares tools on random files and cards |
 | [`examples/`](examples/) | Files to start from |
 
-The first user is [Keyway](https://github.com/Pactolus-Microelectronics/keyway), a repair tool for
-these cards. It runs on an STM32 board. Both repositories belong to Pactolus Microelectronics.
+Two programs use it: [Keyway](https://github.com/Pactolus-Microelectronics/keyway), a repair tool for these cards that runs on an
+STM32 board, and the desktop app [OFP Studio](https://github.com/Pactolus-Microelectronics/ofp-studio). All three repositories
+belong to Pactolus Microelectronics.
 
 ## Use your own card or tool
 
