@@ -381,7 +381,7 @@ If the output is the same file as an input, a tool *must* refuse, so that nobody
 
 Positions were taken from open-source programs, mainly
 [DDR5SPDEditor](https://github.com/edlf/DDR5SPDEditor), and checked by us on 11 dumps of retail
-modules, eight of which have a fast profile. The rules in section 3.2 are our own findings from those
+modules. Eight of them, from six products, have a fast profile. The rules in section 3.2 are our own findings from those
 dumps. No confidential document was used. If you hold a confidential specification, please don't send us anything from it.
 
 XMP is a trademark of Intel Corporation. EXPO and AMD are trademarks of Advanced Micro Devices, Inc.
