@@ -86,7 +86,7 @@ OFP is not a third format for motherboards to learn. A tool turns it into the tw
 | [`native.py`](native.py) | Reads and writes the OFP profile on the card |
 | [`rust/`](rust/) | The Rust crate `open-fast-profile`: no heap, no unsafe code, no dependencies. It builds for a Cortex-M4 |
 | [`c/`](c/) | A C99 library, also for firmware, and [how to build it](c/README.md) |
-| [`web/`](web/) | A page that shows the file and its bytes side by side. It isn't online yet, but [you can start it](web/README.md) |
+| [`web/`](web/) | A page that shows the file and its bytes side by side. [Open it](https://pactolus-microelectronics.github.io/open-fast-profile/), or [start it on your computer](web/README.md) |
 | [`tools/difftest.py`](tools/difftest.py) | Compares tools on random files and cards |
 | [`examples/`](examples/) | Files to start from |
 
